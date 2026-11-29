@@ -2,8 +2,6 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const path = require('path');
-const fs = require('fs');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 
@@ -56,13 +54,7 @@ const authLimiter = rateLimit({
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 
-// 4. Client Static Assets (Built React SPA)
-const clientDistPath = path.join(__dirname, 'client', 'dist');
-if (fs.existsSync(clientDistPath)) {
-  app.use(express.static(clientDistPath));
-}
-
-// 5. API Routes
+// 4. API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/dept-admin', departmentAdminRoutes);
@@ -81,28 +73,22 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Fallback route for SPA client routing
-app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api')) {
-    return next();
-  }
-  if (fs.existsSync(clientDistPath)) {
-    res.sendFile(path.join(clientDistPath, 'index.html'));
-  } else {
-    res.status(200).send(`
-      <!DOCTYPE html>
-      <html>
-        <head><title>Guest Leisureing • Starting up</title></head>
-        <body style="font-family: sans-serif; display: grid; place-items: center; min-height: 80vh; background: #0f172a; color: #f8fafc;">
-          <div style="text-align: center; max-width: 500px; padding: 2rem; border: 1px solid #334155; border-radius: 12px; background: #1e293b;">
-            <h2>Development Mode Active</h2>
-            <p style="color: #94a3b8;">Frontend is running on Vite Dev Server: <a href="http://localhost:5173" style="color: #38bdf8;">http://localhost:5173</a></p>
-            <p style="font-size: 0.85rem; color: #64748b;">To build production assets, run: <code>cd client & npm run build</code></p>
-          </div>
-        </body>
-      </html>
-    `);
-  }
+// Root backend info endpoint (Frontend runs separately on Vite port 5173)
+app.get('/', (req, res) => {
+  res.json({
+    status: 'online',
+    service: 'Guest Leisureing Backend API',
+    healthEndpoint: '/api/health',
+    frontendUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  });
+});
+
+// 404 handler for unknown routes
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route not found: ${req.method} ${req.originalUrl}`,
+  });
 });
 
 // Database Connection and Server Boot

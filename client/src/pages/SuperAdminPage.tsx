@@ -17,7 +17,6 @@ import { VerifiedStaffTab } from '../components/VerifiedStaffTab';
 import { ManageStaffTab } from '../components/ManageStaffTab';
 import { DepartmentsSection } from '../components/DepartmentsSection';
 import { VisitorClearanceTab } from '../components/VisitorClearanceTab';
-import { StaffNotice } from '../components/StaffNotice';
 
 interface SuperAdminPageProps {
   currentUser: User | null;
@@ -147,13 +146,17 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
     if (!editingUser) return;
     try {
       setSavingEdit(true);
+      const payload = {
+        ...editFormData,
+        adminDepartment: editFormData.role === 'dept_admin' ? (editFormData.adminDepartment || 'Accommodation') : '',
+      };
       const res = await fetch(`/api/admin/users/${editingUser._id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(editFormData),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (data.success) {
@@ -210,26 +213,6 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
         loadData();
       } else {
         setFeedback({ text: data.message, type: 'error' });
-      }
-    } catch (err: any) {
-      setFeedback({ text: err.message, type: 'error' });
-    }
-  };
-
-  const handleUpdateRole = async (userId: string, role: string) => {
-    try {
-      const res = await fetch(`/api/admin/users/${userId}/role`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ role }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setFeedback({ text: `Role updated to ${role.toUpperCase()}`, type: 'success' });
-        loadData();
       }
     } catch (err: any) {
       setFeedback({ text: err.message, type: 'error' });
@@ -390,7 +373,6 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
 
       {/* 2. Right Dedicated Page Viewport */}
       <main className="admin-content-viewport">
-        <StaffNotice currentUser={currentUser} />
         {/* Dynamic Page Header */}
         <div
           style={{
@@ -590,17 +572,41 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                           </div>
                         </td>
                         <td>
-                          <select
-                            className="text-input mono"
-                            value={u.role}
-                            onChange={(e) => handleUpdateRole(u._id, e.target.value)}
-                            style={{ height: '28px', width: 'auto', padding: '0 6px', fontSize: '0.75rem' }}
-                          >
-                            <option value="staff">STAFF</option>
-                            <option value="dept_admin">DEPT ADMIN</option>
-                            <option value="vip">VIP</option>
-                            <option value="guest">GUEST</option>
-                          </select>
+                          {u.role === 'dept_admin' ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                              <span
+                                className="badge-pill"
+                                style={{
+                                  background: '#EDE9FE',
+                                  color: '#5B21B6',
+                                  width: 'fit-content',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                <ShieldIcon size={11} />
+                                <span>DEPT ADMIN</span>
+                              </span>
+                              {u.adminDepartment && (
+                                <span className="label-code-sm" style={{ color: 'var(--primary)', fontWeight: 500 }}>
+                                  Oversight: {u.adminDepartment}
+                                </span>
+                              )}
+                            </div>
+                          ) : u.role === 'vip' ? (
+                            <span
+                              className="badge-pill"
+                              style={{ background: '#FEF3C7', color: '#92400E', fontWeight: 700 }}
+                            >
+                              VIP
+                            </span>
+                          ) : (
+                            <span className="badge-pill badge-neutral">
+                              {u.role === 'staff' ? 'STAFF' : 'GUEST'}
+                            </span>
+                          )}
                         </td>
                         <td>
                           <span
@@ -756,12 +762,29 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                     <select
                       className="text-input mono"
                       value={editFormData.role}
-                      onChange={(e) => setEditFormData({ ...editFormData, role: e.target.value as any })}
+                      onChange={(e) => {
+                        const nextRole = e.target.value as 'staff' | 'dept_admin' | 'guest' | 'vip';
+                        setEditFormData({
+                          ...editFormData,
+                          role: nextRole,
+                          adminDepartment:
+                            nextRole === 'dept_admin'
+                              ? editFormData.adminDepartment || 'Accommodation'
+                              : '',
+                        });
+                      }}
                     >
-                      <option value="staff">STAFF</option>
-                      <option value="dept_admin">DEPT ADMIN</option>
-                      <option value="guest">GUEST</option>
-                      <option value="vip">VIP</option>
+                      {editingUser.role === 'staff' || editingUser.role === 'dept_admin' ? (
+                        <>
+                          <option value="staff">STAFF</option>
+                          <option value="dept_admin">DEPT ADMIN</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="guest">GUEST</option>
+                          <option value="vip">VIP</option>
+                        </>
+                      )}
                     </select>
                   </div>
 
@@ -827,13 +850,16 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                           <label className="label-ui" style={{ display: 'block', marginBottom: '6px' }}>
                             Administered Department *
                           </label>
-                          <input
-                            type="text"
+                          <select
                             className="text-input"
-                            value={editFormData.adminDepartment}
+                            required
+                            value={editFormData.adminDepartment || 'Accommodation'}
                             onChange={(e) => setEditFormData({ ...editFormData, adminDepartment: e.target.value })}
-                            placeholder="e.g. School of Engineering"
-                          />
+                          >
+                            <option value="Accommodation">Accommodation</option>
+                            <option value="Food">Food</option>
+                            <option value="Transport">Transport</option>
+                          </select>
                         </div>
                       )}
                     </>
