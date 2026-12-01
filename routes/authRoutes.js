@@ -4,14 +4,20 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const VerifiedStaff = require('../models/VerifiedStaff');
-const { verifyToken, JWT_SECRET } = require('../middleware/auth');
+const { verifyToken, JWT_SECRET, SUPER_ADMIN_ID } = require('../middleware/auth');
 
 const crypto = require('crypto');
 const EmailOTP = require('../models/EmailOTP');
 const { sendOTPEmail } = require('../services/emailService');
 
-const SUPER_ADMIN_ID = process.env.SUPER_ADMIN_ID || '10001';
-const SUPER_ADMIN_PASSWORD = process.env.SUPER_ADMIN_PASSWORD || 'Master@2026';
+const SUPER_ADMIN_PASSWORD = process.env.SUPER_ADMIN_PASSWORD || '';
+
+function safeCompareSecret(input, expected) {
+  if (!input || !expected) return false;
+  const a = crypto.createHash('sha256').update(String(input)).digest();
+  const b = crypto.createHash('sha256').update(String(expected)).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds
@@ -26,7 +32,7 @@ function hashVerificationValue(email, value) {
 }
 
 // @route   POST /api/auth/login
-// @desc    Login either Super Admin (hardcoded 10001 / Master@2026) or registered Guest/Staff
+// @desc    Login either Super Admin (configured via .env) or registered Guest/Staff
 router.post('/login', async (req, res) => {
   try {
     const { identifier, password } = req.body;
@@ -41,10 +47,12 @@ router.post('/login', async (req, res) => {
     const cleanIdentifier = identifier.toString().trim();
     const cleanPassword = password.toString().trim();
 
-    // 1. Check for HARDCODED SUPER ADMIN CREDENTIALS (ID: 10001, Pass: Master@2026)
+    // 1. Check Super Admin credentials (configured via .env)
     if (
+      SUPER_ADMIN_ID &&
+      SUPER_ADMIN_PASSWORD &&
       (cleanIdentifier === SUPER_ADMIN_ID || cleanIdentifier.toLowerCase() === 'superadmin@guestleisureing.com') &&
-      cleanPassword === SUPER_ADMIN_PASSWORD
+      safeCompareSecret(cleanPassword, SUPER_ADMIN_PASSWORD)
     ) {
       const superAdminPayload = {
         id: SUPER_ADMIN_ID,
@@ -117,8 +125,10 @@ router.post('/login', async (req, res) => {
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
 
     const userRedirect =
-      payload.isDeptAdmin || payload.role === 'dept_admin' || payload.role === 'staff'
+      payload.isDeptAdmin || payload.role === 'dept_admin'
         ? '/dept-admin'
+        : payload.role === 'staff'
+        ? '/staff-portal'
         : '/guest-dashboard';
 
     return res.json({
@@ -339,7 +349,7 @@ router.post('/register', async (req, res) => {
     const cleanName = name.trim();
 
     // Prevent registering with superadmin credentials
-    if (cleanEmail === 'superadmin@guestleisureing.com' || cleanEmail === SUPER_ADMIN_ID) {
+    if (cleanEmail === 'superadmin@guestleisureing.com' || (SUPER_ADMIN_ID && cleanEmail === SUPER_ADMIN_ID.toLowerCase())) {
       return res.status(400).json({ 
         success: false, 
         message: 'This identifier is reserved for System Administration.' 
@@ -453,7 +463,7 @@ if (!verifiedRecord) {
       message: 'Guest profile registration successful! Any past visitor applications submitted with this email have been linked to your account.',
       token,
       user: payload,
-      redirectUrl: '/guest-dashboard.html',
+      redirectUrl: '/guest-dashboard',
     });
   } catch (error) {
     console.error('Registration error:', error);
@@ -468,7 +478,7 @@ if (!verifiedRecord) {
 // @desc    Get currently logged in profile
 router.get('/me', verifyToken, async (req, res) => {
   try {
-    if (req.user.role === 'superadmin' && req.user.id === SUPER_ADMIN_ID) {
+    if (SUPER_ADMIN_ID && req.user.role === 'superadmin' && req.user.id === SUPER_ADMIN_ID) {
       return res.json({
         success: true,
         user: {
@@ -525,7 +535,7 @@ router.post('/change-password', verifyToken, async (req, res) => {
       return res.status(400).json({ success: false, message: 'New password must be at least 6 characters long.' });
     }
 
-    if (req.user.isSuperAdmin || req.user.id === SUPER_ADMIN_ID) {
+    if (req.user.isSuperAdmin || (SUPER_ADMIN_ID && req.user.id === SUPER_ADMIN_ID)) {
       return res.status(400).json({ success: false, message: 'Super Administrator credentials are managed via environment configuration.' });
     }
 

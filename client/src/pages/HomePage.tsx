@@ -239,8 +239,14 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const handleTrackSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!trackQuery.trim()) {
-      setTrackError('Please enter a Reference Code or registered Email.');
+    const cleaned = trackQuery.trim();
+    if (!cleaned) {
+      setTrackError('Please enter your Reference Code (e.g. CTU-VIS-XXXXXXXX).');
+      return;
+    }
+
+    if (cleaned.includes('@')) {
+      setTrackError('For visitor privacy, please enter your Reference Code (CTU-VIS-...) or sign in to view applications by email.');
       return;
     }
 
@@ -249,16 +255,16 @@ export const HomePage: React.FC<HomePageProps> = ({
       setTrackError(null);
       setTrackedRequest(null);
 
-      const res = await fetch(`/api/guest-requests/track/${encodeURIComponent(trackQuery.trim())}`);
+      const res = await fetch(`/api/guest-requests/track/${encodeURIComponent(cleaned)}`);
       const data = await res.json();
 
       if (!res.ok || !data.success) {
-        throw new Error(data.message || 'No record found with this reference code or email.');
+        throw new Error(data.message || 'No record found with this reference code.');
       }
 
       setTrackedRequest(data.request);
     } catch (err: any) {
-      setTrackError(err.message || 'Application not found. Please verify details.');
+      setTrackError(err.message || 'Application not found. Please verify your reference code.');
     } finally {
       setTrackingLoading(false);
     }
@@ -968,7 +974,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 Track Campus Entry Pass & Allotment Status
               </h2>
               <p style={{ fontSize: '0.8125rem', color: '#64748B', margin: 0 }}>
-                Enter your alphanumeric reference code (e.g. <code>CTU-VIS-XXXXX</code>) or your registered official email address.
+                Enter your alphanumeric reference code (e.g. <code>CTU-VIS-XXXXXXXX</code>). Registered guests can also sign in to view all passes.
               </p>
             </div>
 
@@ -978,7 +984,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <input
                     type="text"
                     className="input-text"
-                    placeholder="Enter Reference Code or Email"
+                    placeholder="Enter Reference Code (e.g. CTU-VIS-XXXXXXXX)"
                     value={trackQuery}
                     onChange={(e) => setTrackQuery(e.target.value)}
                     style={{ flex: 1 }}

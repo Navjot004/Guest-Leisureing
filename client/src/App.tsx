@@ -151,14 +151,14 @@ const AppRoutes: React.FC = () => {
     return localStorage.getItem('token');
   });
 
-  useEffect(() => {
-    const savedToken = localStorage.getItem('token');
-    const savedUserStr = localStorage.getItem('user');
-    if (!savedToken || !savedUserStr) {
-      setCurrentUser(null);
-      setToken(null);
-    }
-  }, []);
+  const isSuperAdminUser = (user: User | null) =>
+    Boolean(user && (user.role === 'superadmin' || user.isSuperAdmin === true));
+
+  const isDeptAdminUser = (user: User | null) =>
+    Boolean(user && (user.role === 'dept_admin' || user.isDeptAdmin === true));
+
+  const isStaffUser = (user: User | null) =>
+    Boolean(user && user.role === 'staff' && !isDeptAdminUser(user));
 
   const getDeptRedirect = (user: User) => {
     const dept = (user.adminDepartment || user.department || '').toLowerCase();
@@ -167,18 +167,56 @@ const AppRoutes: React.FC = () => {
     return '/dept-admin/accommodation';
   };
 
+  const getDefaultRouteForUser = (user: User) => {
+    if (isSuperAdminUser(user)) return '/super-admin';
+    if (isDeptAdminUser(user)) return getDeptRedirect(user);
+    if (isStaffUser(user)) return '/staff-portal';
+    return '/guest-dashboard';
+  };
+
+  useEffect(() => {
+    const savedToken = localStorage.getItem('token');
+    const savedUserStr = localStorage.getItem('user');
+    if (!savedToken || !savedUserStr) {
+      setCurrentUser(null);
+      setToken(null);
+      return;
+    }
+
+    let cancelled = false;
+    fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${savedToken}` },
+    })
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.status === 401 || res.status === 403) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          setCurrentUser(null);
+          setToken(null);
+          return;
+        }
+        const data = await res.json();
+        if (data?.success && data.user) {
+          setCurrentUser(data.user);
+          localStorage.setItem('user', JSON.stringify(data.user));
+        }
+      })
+      .catch(() => {
+        // Keep cached session if network temporarily unavailable
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   const handleLoginSuccess = (user: User, authToken: string) => {
     setCurrentUser(user);
     setToken(authToken);
     localStorage.setItem('token', authToken);
     localStorage.setItem('user', JSON.stringify(user));
-    if (user.role === 'superadmin' || user.isSuperAdmin) {
-      navigate('/super-admin');
-    } else if (user.role === 'dept_admin' || user.isDeptAdmin || user.role === 'staff') {
-      navigate(getDeptRedirect(user));
-    } else {
-      navigate('/guest-dashboard');
-    }
+    navigate(getDefaultRouteForUser(user));
   };
 
   const handleRegisterSuccess = (user: User, authToken: string) => {
@@ -186,13 +224,7 @@ const AppRoutes: React.FC = () => {
     setToken(authToken);
     localStorage.setItem('token', authToken);
     localStorage.setItem('user', JSON.stringify(user));
-    if (user.role === 'superadmin' || user.isSuperAdmin) {
-      navigate('/super-admin');
-    } else if (user.role === 'dept_admin' || user.isDeptAdmin || user.role === 'staff') {
-      navigate(getDeptRedirect(user));
-    } else {
-      navigate('/guest-dashboard');
-    }
+    navigate(getDefaultRouteForUser(user));
   };
 
   const handleLogout = () => {
@@ -272,13 +304,7 @@ const AppRoutes: React.FC = () => {
           path="/login"
           element={
             currentUser ? (
-              (currentUser.role === 'superadmin' || currentUser.isSuperAdmin) ? (
-                <Navigate to="/super-admin" replace />
-              ) : (currentUser.role === 'dept_admin' || currentUser.isDeptAdmin || currentUser.role === 'staff') ? (
-                <Navigate to={getDeptRedirect(currentUser)} replace />
-              ) : (
-                <Navigate to="/guest-dashboard" replace />
-              )
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
             ) : (
               <AuthLayout activeTab="login">
                 <LoginPage
@@ -295,13 +321,7 @@ const AppRoutes: React.FC = () => {
           path="/register"
           element={
             currentUser ? (
-              (currentUser.role === 'superadmin' || currentUser.isSuperAdmin) ? (
-                <Navigate to="/super-admin" replace />
-              ) : (currentUser.role === 'dept_admin' || currentUser.isDeptAdmin || currentUser.role === 'staff') ? (
-                <Navigate to={getDeptRedirect(currentUser)} replace />
-              ) : (
-                <Navigate to="/guest-dashboard" replace />
-              )
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
             ) : (
               <AuthLayout activeTab="register">
                 <RegisterPage
@@ -313,11 +333,50 @@ const AppRoutes: React.FC = () => {
           }
         />
 
-        {/* 5. Dedicated Department Admin Portals */}
+        {/* 4b. Unpromoted Standard Staff Portal (Cannot access Dept Admin allotment desks) */}
+        <Route
+          path="/staff-portal"
+          element={
+            !currentUser ? (
+              <Navigate to="/login" replace />
+            ) : isStaffUser(currentUser) ? (
+              <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
+                <div className="canvas-wrapper" style={{ padding: '2.5rem 1rem' }}>
+                  <div className="auth-container-card" style={{ maxWidth: '540px', margin: '0 auto', textAlign: 'center' }}>
+                    <div style={{ fontSize: '2rem', marginBottom: '0.75rem' }}>🛡️</div>
+                    <h1 className="headline-sm" style={{ marginBottom: '8px' }}>
+                      University Staff Account Active
+                    </h1>
+                    <p className="body-sm" style={{ color: 'var(--text-muted)', marginBottom: '1.25rem', lineHeight: 1.6 }}>
+                      Signed in as <strong>{currentUser.name}</strong> ({currentUser.email}).
+                      Your account currently holds standard staff status. Department Administrator clearance
+                      from the Dean&apos;s Office / Super Admin is required to view or allot Accommodation, Mess,
+                      or Shuttle requests.
+                    </p>
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => navigate('/')}>
+                        Return to Public Portal
+                      </button>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={handleLogout}>
+                        Sign Out
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </PortalLayout>
+            ) : (
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
+            )
+          }
+        />
+
+        {/* 5. Dedicated Department Admin Portals (Strictly Dept Admin or Super Admin) */}
         <Route
           path="/dept-admin/:dept"
           element={
-            currentUser ? (
+            !currentUser ? (
+              <Navigate to="/login" replace />
+            ) : isSuperAdminUser(currentUser) || isDeptAdminUser(currentUser) ? (
               <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
                 <DepartmentAdminPortal
                   currentUser={currentUser}
@@ -326,17 +385,30 @@ const AppRoutes: React.FC = () => {
                 />
               </PortalLayout>
             ) : (
-              <Navigate to="/login" replace />
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
             )
           }
         />
-        <Route path="/dept-admin" element={<Navigate to="/dept-admin/accommodation" replace />} />
+        <Route
+          path="/dept-admin"
+          element={
+            !currentUser ? (
+              <Navigate to="/login" replace />
+            ) : isSuperAdminUser(currentUser) || isDeptAdminUser(currentUser) ? (
+              <Navigate to="/dept-admin/accommodation" replace />
+            ) : (
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
+            )
+          }
+        />
 
-        {/* 6. Super Admin Route (Protected, supports /super-admin, /super-admin/verified-staff, /super-admin/guests) */}
+        {/* 6. Super Admin Route (Strictly Super Admin only) */}
         <Route
           path="/super-admin/*"
           element={
-            currentUser ? (
+            !currentUser ? (
+              <Navigate to="/login" replace />
+            ) : isSuperAdminUser(currentUser) ? (
               <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
                 <SuperAdminPage
                   currentUser={currentUser}
@@ -346,7 +418,7 @@ const AppRoutes: React.FC = () => {
                 />
               </PortalLayout>
             ) : (
-              <Navigate to="/login" replace />
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
             )
           }
         />

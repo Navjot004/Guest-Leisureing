@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const GuestRequest = require('../models/GuestRequest');
-const { verifyToken, JWT_SECRET } = require('../middleware/auth');
+const { verifyToken, escapeRegex, JWT_SECRET } = require('../middleware/auth');
 
 // Optional authentication helper: extracts user if token provided, but doesn't block unauthenticated guests
 const optionalAuth = (req, res, next) => {
@@ -45,8 +46,11 @@ router.post('/', optionalAuth, async (req, res) => {
     }
 
     // Build the new request
+    const validUserId =
+      req.user && mongoose.Types.ObjectId.isValid(req.user.id) ? req.user.id : undefined;
+
     const newRequest = new GuestRequest({
-      user: req.user ? req.user.id : undefined,
+      user: validUserId,
       guestName: guestName.trim(),
       guestEmail: guestEmail.trim().toLowerCase(),
       guestPhone: (guestPhone || '').trim(),
@@ -115,7 +119,7 @@ router.post('/', optionalAuth, async (req, res) => {
 });
 
 // @route   GET /api/guest-requests/track/:referenceCode
-// @desc    Public lookup: Track a visit request by referenceCode or email (No login required)
+// @desc    Public lookup: Track a visit request strictly by Reference Code (No email PII enumeration)
 router.get('/track/:referenceCode', async (req, res) => {
   try {
     const rawQuery = req.params.referenceCode.trim();
@@ -123,24 +127,26 @@ router.get('/track/:referenceCode', async (req, res) => {
     if (!rawQuery) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide a valid reference code or email.',
+        message: 'Please provide a valid reference code (e.g. CTU-VIS-XXXXXXXX).',
+      });
+    }
+
+    if (rawQuery.includes('@')) {
+      return res.status(403).json({
+        success: false,
+        message: 'For visitor privacy, email lookup requires signing in to your Guest Dashboard. Please enter your Reference Code (CTU-VIS-...) or sign in.',
       });
     }
 
     // Safely escape special regex characters to prevent ReDoS / Regex Injection
-    const escapedQuery = rawQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escapedQuery = escapeRegex(rawQuery);
 
-    // Try finding by referenceCode first (case-insensitive) or by email
-    let request = await GuestRequest.findOne({
+    // Find strictly by referenceCode (case-insensitive) and omit internal notes/phone from unauthenticated response
+    const request = await GuestRequest.findOne({
       referenceCode: { $regex: new RegExp(`^${escapedQuery}$`, 'i') },
-    });
-
-    if (!request && rawQuery.includes('@')) {
-      // Fallback: lookup the most recent request by email
-      request = await GuestRequest.findOne({
-        guestEmail: rawQuery.toLowerCase(),
-      }).sort({ createdAt: -1 });
-    }
+    }).select(
+      '-guestPhone -accommodation.adminNotes -food.adminNotes -transport.adminNotes -leisure.adminNotes'
+    );
 
     if (!request) {
       return res.status(404).json({
@@ -166,12 +172,11 @@ router.get('/track/:referenceCode', async (req, res) => {
 // @desc    Get all requests submitted by the currently logged-in user
 router.get('/my', verifyToken, async (req, res) => {
   try {
-    const filter = {
-      $or: [
-        { user: req.user.id },
-        { guestEmail: req.user.email.toLowerCase() },
-      ],
-    };
+    const orConditions = [{ guestEmail: req.user.email.toLowerCase() }];
+    if (mongoose.Types.ObjectId.isValid(req.user.id)) {
+      orConditions.unshift({ user: req.user.id });
+    }
+    const filter = { $or: orConditions };
 
     const requests = await GuestRequest.find(filter).sort({ createdAt: -1 });
 

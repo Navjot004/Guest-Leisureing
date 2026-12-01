@@ -8,7 +8,7 @@ const LeisureService = require('../models/LeisureService');
 const Booking = require('../models/Booking');
 const GuestRequest = require('../models/GuestRequest');
 const emailService = require('../services/emailService');
-const { verifySuperAdmin } = require('../middleware/auth');
+const { verifySuperAdmin, escapeRegex } = require('../middleware/auth');
 
 // All routes in this router require Super Admin credentials
 router.use(verifySuperAdmin);
@@ -120,7 +120,7 @@ router.get('/stats', async (req, res) => {
       status: dbStates[dbState] || 'Unknown',
       readyState: dbState,
       database: mongoose.connection.name || 'guest_leisureing',
-      host: mongoose.connection.host || 'navjot.4m1pws3.mongodb.net',
+      host: mongoose.connection.host || 'configured-cluster',
       uptime: process.uptime(),
     };
 
@@ -162,10 +162,11 @@ router.get('/users', async (req, res) => {
     let query = {};
 
     if (search) {
+      const q = escapeRegex(search.trim());
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
+        { name: { $regex: q, $options: 'i' } },
+        { email: { $regex: q, $options: 'i' } },
+        { phone: { $regex: q, $options: 'i' } },
       ];
     }
 
@@ -367,22 +368,24 @@ router.get('/staff', async (req, res) => {
     }
 
     if (department && department !== 'all') {
+      const deptPattern = escapeRegex(department.trim());
       query.$or = [
-        { department: { $regex: department, $options: 'i' } },
-        { adminDepartment: { $regex: department, $options: 'i' } },
+        { department: { $regex: deptPattern, $options: 'i' } },
+        { adminDepartment: { $regex: deptPattern, $options: 'i' } },
       ];
     }
 
     if (search) {
+      const q = escapeRegex(search.trim());
       query.$and = [
         {
           $or: [
-            { name: { $regex: search, $options: 'i' } },
-            { email: { $regex: search, $options: 'i' } },
-            { staffId: { $regex: search, $options: 'i' } },
-            { department: { $regex: search, $options: 'i' } },
-            { designation: { $regex: search, $options: 'i' } },
-            { adminDepartment: { $regex: search, $options: 'i' } },
+            { name: { $regex: q, $options: 'i' } },
+            { email: { $regex: q, $options: 'i' } },
+            { staffId: { $regex: q, $options: 'i' } },
+            { department: { $regex: q, $options: 'i' } },
+            { designation: { $regex: q, $options: 'i' } },
+            { adminDepartment: { $regex: q, $options: 'i' } },
           ],
         },
       ];
@@ -587,13 +590,14 @@ router.get('/verified-staff', async (req, res) => {
     }
 
     if (search) {
+      const q = escapeRegex(search.trim());
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { staffId: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { department: { $regex: search, $options: 'i' } },
-        { designation: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
+        { name: { $regex: q, $options: 'i' } },
+        { staffId: { $regex: q, $options: 'i' } },
+        { email: { $regex: q, $options: 'i' } },
+        { department: { $regex: q, $options: 'i' } },
+        { designation: { $regex: q, $options: 'i' } },
+        { phone: { $regex: q, $options: 'i' } },
       ];
     }
 
@@ -1147,7 +1151,7 @@ router.get('/departments/requests', async (req, res) => {
     }
 
     if (search && search.trim()) {
-      const q = search.trim();
+      const q = escapeRegex(search.trim());
       filter.$or = [
         { guestName: { $regex: q, $options: 'i' } },
         { guestEmail: { $regex: q, $options: 'i' } },
@@ -1371,7 +1375,7 @@ router.get('/clearance/requests', async (req, res) => {
     }
 
     if (search && search.trim()) {
-      const q = search.trim();
+      const q = escapeRegex(search.trim());
       filter.$or = [
         { guestName: { $regex: q, $options: 'i' } },
         { guestEmail: { $regex: q, $options: 'i' } },

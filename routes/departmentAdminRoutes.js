@@ -2,41 +2,61 @@ const express = require('express');
 const router = express.Router();
 const GuestRequest = require('../models/GuestRequest');
 const emailService = require('../services/emailService');
-const { verifyDeptAdminOrSuperAdmin } = require('../middleware/auth');
+const { verifyDeptAdminOrSuperAdmin, isSuperAdminPayload, escapeRegex } = require('../middleware/auth');
 
 // All routes here require Department Admin or Super Admin privileges
 router.use(verifyDeptAdminOrSuperAdmin);
 
+const VALID_DESKS = ['accommodation', 'catering', 'transport'];
+
 // Normalize department query param or route param
 function normalizeDept(deptParam) {
-  const d = (deptParam || '').toLowerCase();
-  if (d === 'food' || d === 'catering' || d === 'dining') return 'catering';
-  if (d === 'accommodation' || d === 'rooms' || d === 'housing') return 'accommodation';
-  if (d === 'transport' || d === 'travel' || d === 'logistics') return 'transport';
+  const d = (deptParam || '').toLowerCase().trim();
+  if (d === 'food' || d === 'catering' || d === 'dining' || d.includes('cater') || d.includes('food') || d.includes('mess')) {
+    return 'catering';
+  }
+  if (d === 'accommodation' || d === 'rooms' || d === 'housing' || d.includes('accom') || d.includes('hostel') || d.includes('room')) {
+    return 'accommodation';
+  }
+  if (d === 'transport' || d === 'travel' || d === 'logistics' || d.includes('transport') || d.includes('shuttle')) {
+    return 'transport';
+  }
   return d;
 }
 
 // Middleware to ensure Dept Admin can ONLY access their own assigned department
 function ensureDepartmentScope(req, res, next) {
-  const isSuperAdmin =
-    (req.user.role === 'superadmin' && (req.user.id === '10001' || req.user.id === 10001)) ||
-    req.user.isSuperAdmin === true;
-
-  if (isSuperAdmin) {
+  if (isSuperAdminPayload(req.user)) {
+    const requestedDept = normalizeDept(req.params.department);
+    if (!VALID_DESKS.includes(requestedDept)) {
+      return res.status(400).json({ success: false, message: 'Invalid department desk.' });
+    }
     return next();
   }
 
+  const isDeptAdmin = req.user.role === 'dept_admin' || req.user.isDeptAdmin === true;
+  if (!isDeptAdmin) {
+    return res.status(403).json({
+      success: false,
+      message: 'Forbidden. Department Administrator privileges required.',
+    });
+  }
+
   const requestedDept = normalizeDept(req.params.department);
+  if (!VALID_DESKS.includes(requestedDept)) {
+    return res.status(400).json({ success: false, message: 'Invalid department desk.' });
+  }
+
   const rawDept = req.user.adminDepartment || req.user.department || '';
   const userDept = normalizeDept(rawDept);
 
-  if (userDept && requestedDept !== userDept && req.user.role === 'dept_admin') {
+  if (!VALID_DESKS.includes(userDept) || requestedDept !== userDept) {
     return res.status(403).json({
       success: false,
-      message: `Access denied. You are assigned to the "${rawDept}" department desk.`,
+      message: `Access denied. You are only authorized for the "${rawDept || 'Unassigned'}" department desk.`,
     });
   }
-  next();
+  return next();
 }
 
 // @route   GET /api/dept-admin/profile
@@ -165,7 +185,7 @@ router.get('/:department/requests', ensureDepartmentScope, async (req, res) => {
     }
 
     if (search && search.trim()) {
-      const q = search.trim();
+      const q = escapeRegex(search.trim());
       filter.$or = [
         { guestName: { $regex: q, $options: 'i' } },
         { guestEmail: { $regex: q, $options: 'i' } },

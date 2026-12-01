@@ -70,7 +70,6 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
 
   const isSuperAdmin =
     currentUser?.role === 'superadmin' ||
-    currentUser?.id === '10001' ||
     currentUser?.isSuperAdmin === true;
 
   // Determine current active desk

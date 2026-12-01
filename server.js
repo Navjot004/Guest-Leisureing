@@ -105,9 +105,7 @@ async function startServer() {
       console.log(`🏨 Guest Leisureing Backend API is LIVE!`);
       console.log(`🌐 Backend API URL:    http://localhost:${PORT}`);
       console.log(`💻 Frontend Dev URL:   http://localhost:5173`);
-      console.log(`👑 Super Admin Access: http://localhost:5173/login`);
-      console.log(`   Super Admin ID:     ${process.env.SUPER_ADMIN_ID || '10001'}`);
-      console.log(`   Super Admin Pass:   ${process.env.SUPER_ADMIN_PASSWORD || 'Master@2026'}`);
+      console.log(`👑 Super Admin Login:  http://localhost:5173/login`);
       console.log(`======================================================\n`);
     });
   } catch (err) {

@@ -76,7 +76,9 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
   const [userToDelete, setUserToDelete] = useState<{ id: string; name: string; email: string } | null>(null);
   const [deletingUser, setDeletingUser] = useState(false);
 
-  const isSuperAdmin = currentUser?.role === 'superadmin' && (currentUser?.id === '10001' || currentUser?._id === '10001');
+  const isSuperAdmin = Boolean(
+    currentUser && (currentUser.role === 'superadmin' || currentUser.isSuperAdmin === true)
+  );
 
   useEffect(() => {
     if (isSuperAdmin && token) {
@@ -239,13 +241,13 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
       <div className="canvas-wrapper">
         <div className="auth-container-card" style={{ textAlign: 'center' }}>
           <h1 className="headline-sm" style={{ marginBottom: '12px' }}>
-            Super Admin Login Required
+            Super Admin Authorization Required
           </h1>
-          <p className="body-sm" style={{ marginBottom: '20px' }}>
-            Please authenticate using ID <code>10001</code> and password <code>Master@2026</code>.
+          <p className="body-sm" style={{ marginBottom: '20px', color: 'var(--text-muted)' }}>
+            Access restricted. Only the authorized University Super Administrator can view or manage this console.
           </p>
           <button className="btn btn-md btn-primary btn-full" onClick={onNavigateToLogin}>
-            Go to Login &rarr;
+            Sign In with Authorized Account &rarr;
           </button>
         </div>
       </div>
@@ -364,7 +366,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                 Super Administrator
               </div>
               <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>
-                Dean Office Gatekeeper • ID: 10001
+                Dean Office Gatekeeper
               </div>
             </div>
           </div>
