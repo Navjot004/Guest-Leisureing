@@ -565,6 +565,14 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
                 driver: '',
                 driverPhone: '',
               };
+              const departmentStatus =
+                activeDeptKey === 'accommodation'
+                  ? r.accommodation?.status || 'pending'
+                  : activeDeptKey === 'catering'
+                    ? r.food?.cateringStatus || 'pending'
+                    : r.transport?.status || 'pending';
+              const isCompleted = departmentStatus === 'completed';
+              const isCancelled = departmentStatus === 'cancelled';
               const isAllocated =
                 activeDeptKey === 'accommodation'
                   ? r.accommodation?.status === 'allocated' || r.accommodation?.status === 'completed'
@@ -613,11 +621,17 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
                           borderRadius: '12px',
                           fontSize: '0.75rem',
                           fontWeight: 700,
-                          background: isAllocated ? '#ECFDF5' : '#FEF3C7',
-                          color: isAllocated ? '#065F46' : '#92400E',
+                          background: isCancelled ? '#FEF2F2' : isAllocated ? '#ECFDF5' : '#FEF3C7',
+                          color: isCancelled ? '#991B1B' : isAllocated ? '#065F46' : '#92400E',
                         }}
                       >
-                        {isAllocated ? '✓ Allotted & Approved' : '🟡 Awaiting Room Allotment'}
+                        {isCancelled
+                          ? 'Declined'
+                          : isCompleted
+                            ? 'Completed'
+                            : isAllocated
+                              ? '✓ Allotted & Approved'
+                              : '🟡 Awaiting Allocation'}
                       </span>
                     </div>
                   </div>
@@ -783,21 +797,31 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                       >
                         <CheckIcon size={13} />
-                        <span>{savingId === r._id ? 'Saving...' : isAllocated ? 'Update Allotment' : 'Approve & Allot Room'}</span>
+                        <span>
+                          {savingId === r._id
+                            ? 'Saving...'
+                            : isAllocated
+                              ? 'Update Assignment'
+                              : activeDeptKey === 'catering'
+                                ? 'Approve & Arrange Meals'
+                                : activeDeptKey === 'transport'
+                                  ? 'Approve & Assign Vehicle'
+                                  : 'Approve & Allot Room'}
+                        </span>
                       </button>
 
-                      {isAllocated && (
+                      {isAllocated && !isCompleted && (
                         <button
                           type="button"
                           className="btn btn-sm btn-secondary"
                           disabled={savingId === r._id}
                           onClick={() => handleUpdateAllocation(r._id, 'completed')}
                         >
-                          Mark Check-Out
+                          {activeDeptKey === 'accommodation' ? 'Mark Check-Out' : 'Mark Completed'}
                         </button>
                       )}
 
-                      {!isAllocated && (
+                      {departmentStatus === 'pending' && (
                         <button
                           type="button"
                           className="btn btn-sm btn-secondary"
