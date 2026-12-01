@@ -4118,59 +4118,6 @@ select.text-input {
   font-weight: 600;
 }
 
-.staff-notice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1.25rem;
-  padding: 1rem 1.125rem;
-  border: 1.5px solid #F59E0B;
-  border-radius: 8px;
-  background: #FEF3C7;
-}
-
-.staff-notice-copy {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  min-width: 0;
-}
-
-.staff-notice-icon {
-  font-size: 1.5rem;
-  line-height: 1;
-}
-
-.staff-notice-title {
-  color: #92400E;
-  font-size: 0.95rem;
-  font-weight: 700;
-}
-
-.staff-notice-copy p {
-  margin: 3px 0 0;
-  color: #78350F;
-  font-size: 0.85rem;
-  line-height: 1.45;
-}
-
-.staff-notice-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.staff-notice-actions .btn-primary {
-  background: #1E3A8A;
-  color: #FFFFFF;
-}
-
-.staff-notice-actions .btn-secondary {
-  background: #0F172A;
-  color: #FFFFFF;
-}
-
 .ctu-about-intro {
   width: min(1180px, calc(100% - 48px));
   margin: 0 auto;
@@ -4229,11 +4176,6 @@ select.text-input {
   .ctu-home-page .ctu-form-step-visitor,
   .ctu-home-page .ctu-form-step-facilities {
     grid-column: 1;
-  }
-
-  .staff-notice {
-    align-items: flex-start;
-    flex-direction: column;
   }
 
   .portal-topbar-public {

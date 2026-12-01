@@ -311,12 +311,17 @@ router.put('/users/:id', async (req, res) => {
     if (role && ['guest', 'vip', 'staff', 'dept_admin'].includes(role)) {
       user.role = role;
       user.isDeptAdmin = role === 'dept_admin';
+      if (role !== 'dept_admin') {
+        user.adminDepartment = '';
+      }
     }
     if (isDeptAdmin !== undefined) {
       user.isDeptAdmin = !!isDeptAdmin;
       if (user.isDeptAdmin) user.role = 'dept_admin';
     }
-    if (adminDepartment !== undefined) user.adminDepartment = adminDepartment.trim();
+    if (adminDepartment !== undefined && user.role === 'dept_admin') {
+      user.adminDepartment = adminDepartment.trim();
+    }
     if (status && ['active', 'suspended'].includes(status)) user.status = status;
     if (staffId !== undefined) user.staffId = staffId.trim();
     if (department !== undefined) user.department = department.trim();
