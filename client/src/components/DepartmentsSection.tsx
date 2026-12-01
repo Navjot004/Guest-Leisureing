@@ -108,7 +108,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
     accommodationNeeded: true,
     checkInDate: '',
     checkOutDate: '',
-    roomType: 'Deluxe Room',
+    roomType: 'Faculty Transit Room',
     guestsCount: 1,
     specialAccommodationRequests: '',
     // Food Selection
@@ -120,11 +120,11 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
     specialDietaryNotes: '',
     // Transport Selection
     transportNeeded: true,
-    pickupLocation: 'IGI Airport Terminal 3',
-    dropLocation: 'University Guest House',
+    pickupLocation: 'University Main Security Gate',
+    dropLocation: 'Hostel / Transit Quarters',
     pickupDateTime: '',
     passengers: 1,
-    vehiclePreference: 'Sedan',
+    vehiclePreference: 'Campus Shuttle',
   });
 
   // Modal: Department Admin Resource Allocation
@@ -243,7 +243,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
           accommodationNeeded: true,
           checkInDate: '',
           checkOutDate: '',
-          roomType: 'Deluxe Room',
+          roomType: 'Faculty Transit Room',
           guestsCount: 1,
           specialAccommodationRequests: '',
           foodNeeded: true,
@@ -253,11 +253,11 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
           mealsDinner: true,
           specialDietaryNotes: '',
           transportNeeded: true,
-          pickupLocation: 'IGI Airport Terminal 3',
-          dropLocation: 'University Guest House',
+          pickupLocation: 'University Main Security Gate',
+          dropLocation: 'Hostel / Transit Quarters',
           pickupDateTime: '',
           passengers: 1,
-          vehiclePreference: 'Sedan',
+          vehiclePreference: 'Campus Shuttle',
         });
         // Reload real data
         loadRequests();
@@ -1056,9 +1056,9 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                             value={formData.roomType}
                             onChange={(e) => setFormData({ ...formData, roomType: e.target.value })}
                           >
-                            <option value="Executive Suite">Executive Suite</option>
-                            <option value="Deluxe Room">Deluxe Room</option>
-                            <option value="Standard Room">Standard Room</option>
+                            <option value="Faculty Transit Room">Faculty Transit Room</option>
+                            <option value="Hostel Guest Room">Hostel Guest Room</option>
+                            <option value="Common Dormitory Bed">Common Dormitory Bed</option>
                           </select>
                         </div>
                         <div>
@@ -1212,6 +1212,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                             value={formData.vehiclePreference}
                             onChange={(e) => setFormData({ ...formData, vehiclePreference: e.target.value })}
                           >
+                            <option value="Campus Shuttle">Campus Shuttle</option>
                             <option value="Sedan">Sedan</option>
                             <option value="SUV">SUV (Innova)</option>
                             <option value="EV Van">EV Van</option>

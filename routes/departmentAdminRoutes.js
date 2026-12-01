@@ -2,10 +2,10 @@ const express = require('express');
 const router = express.Router();
 const GuestRequest = require('../models/GuestRequest');
 const emailService = require('../services/emailService');
-const { verifyDeptAdminOrSuperAdmin, isSuperAdminPayload, escapeRegex } = require('../middleware/auth');
+const { verifyDeptAdmin, escapeRegex } = require('../middleware/auth');
 
-// All routes here require Department Admin or Super Admin privileges
-router.use(verifyDeptAdminOrSuperAdmin);
+// All routes here require strictly Department Admin privileges (Role is Role isolation)
+router.use(verifyDeptAdmin);
 
 const VALID_DESKS = ['accommodation', 'catering', 'transport'];
 
@@ -26,12 +26,11 @@ function normalizeDept(deptParam) {
 
 // Middleware to ensure Dept Admin can ONLY access their own assigned department
 function ensureDepartmentScope(req, res, next) {
-  if (isSuperAdminPayload(req.user)) {
-    const requestedDept = normalizeDept(req.params.department);
-    if (!VALID_DESKS.includes(requestedDept)) {
-      return res.status(400).json({ success: false, message: 'Invalid department desk.' });
-    }
-    return next();
+  if (req.user?.role === 'superadmin' || req.user?.isSuperAdmin === true) {
+    return res.status(403).json({
+      success: false,
+      message: 'Forbidden. Caretaker Desks are restricted to Department Administrators only.',
+    });
   }
 
   const isDeptAdmin = req.user.role === 'dept_admin' || req.user.isDeptAdmin === true;
@@ -269,22 +268,34 @@ router.put('/:department/requests/:id/assign', ensureDepartmentScope, async (req
     request.updatedAt = new Date();
     await request.save();
 
-    // Trigger automated email update to guest regarding facility allotment
+    // Trigger automated email update only when facility is actively allotted/scheduled (not declined/completed)
     const facilityType = dept === 'catering' ? 'food' : dept;
-    const details = {
-      roomNumber: request.accommodation?.allocatedRoom,
-      assignedBy: adminName,
-      vehicle: request.transport?.allocatedVehicle,
-      driver: request.transport?.allocatedDriver,
-      driverPhone: request.transport?.driverPhone,
-    };
-    emailService.sendFacilityUpdateEmail(request, facilityType, details).catch((err) => {
-      console.error('Facility update email notification error:', err.message);
-    });
+    const activeStatus =
+      dept === 'accommodation'
+        ? request.accommodation?.status
+        : dept === 'catering'
+          ? request.food?.cateringStatus
+          : request.transport?.status;
+    const shouldNotifyAllotment = ['allocated', 'arranged', 'assigned', 'in_transit'].includes(activeStatus);
+
+    if (shouldNotifyAllotment) {
+      const details = {
+        roomNumber: request.accommodation?.allocatedRoom,
+        assignedBy: adminName,
+        vehicle: request.transport?.allocatedVehicle,
+        driver: request.transport?.allocatedDriver,
+        driverPhone: request.transport?.driverPhone,
+      };
+      emailService.sendFacilityUpdateEmail(request, facilityType, details).catch((err) => {
+        console.error('Facility update email notification error:', err.message);
+      });
+    }
 
     return res.json({
       success: true,
-      message: `Updated ${dept} assignment for ${request.guestName}. Email notification sent.`,
+      message: shouldNotifyAllotment
+        ? `Updated ${dept} assignment for ${request.guestName}. Email notification sent.`
+        : `Updated ${dept} status for ${request.guestName}.`,
       request,
     });
   } catch (error) {

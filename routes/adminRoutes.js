@@ -1130,8 +1130,13 @@ router.delete('/verified-staff', async (req, res) => {
 // @desc    Retrieve real guest service requests from MongoDB (supports department filtering)
 router.get('/departments/requests', async (req, res) => {
   try {
-    const { department, search, status } = req.query;
+    const { department, search, status, clearance } = req.query;
     let filter = {};
+
+    // Respect Dean / Super Admin clearance gatekeeper by default
+    if (clearance !== 'all') {
+      filter.clearanceStatus = clearance || 'approved';
+    }
 
     if (department === 'transport') {
       filter['transport.selected'] = true;
@@ -1207,6 +1212,9 @@ router.post('/departments/requests', async (req, res) => {
       guestPhone,
       designation,
       institution,
+      hostDepartment,
+      hostFacultyRef,
+      visitDate,
       purposeOfVisit,
       accommodation,
       food,
@@ -1226,12 +1234,18 @@ router.post('/departments/requests', async (req, res) => {
       guestPhone: (guestPhone || '').trim(),
       designation: (designation || '').trim(),
       institution: (institution || '').trim(),
+      hostDepartment: (hostDepartment || '').trim(),
+      hostFacultyRef: (hostFacultyRef || '').trim(),
+      visitDate: (visitDate || '').trim(),
       purposeOfVisit: (purposeOfVisit || '').trim(),
+      clearanceStatus: 'approved',
+      clearedBy: req.user?.name || 'Super Administrator (Dean Office)',
+      clearedAt: new Date(),
       accommodation: {
         selected: Boolean(accommodation?.selected),
         checkInDate: accommodation?.checkInDate || '',
         checkOutDate: accommodation?.checkOutDate || '',
-        roomType: accommodation?.roomType || 'Standard Room',
+        roomType: accommodation?.roomType || 'Faculty Transit Room',
         guestsCount: Number(accommodation?.guestsCount) || 1,
         specialRequests: accommodation?.specialRequests || '',
         allocatedRoom: accommodation?.allocatedRoom || '',
@@ -1250,7 +1264,8 @@ router.post('/departments/requests', async (req, res) => {
         dropLocation: transport?.dropLocation || '',
         pickupDateTime: transport?.pickupDateTime || '',
         passengers: Number(transport?.passengers) || 1,
-        vehiclePreference: transport?.vehiclePreference || 'Sedan',
+        vehiclePreference: transport?.vehiclePreference || 'Campus Shuttle',
+        specialRequests: (transport?.specialRequests || '').trim(),
         allocatedVehicle: transport?.allocatedVehicle || '',
         allocatedDriver: transport?.allocatedDriver || '',
         driverPhone: transport?.driverPhone || '',
@@ -1330,9 +1345,38 @@ router.put('/departments/requests/:id/assign', async (req, res) => {
 
     await request.save();
 
+    // Send facility update email when an active allotment/schedule is saved
+    const activeStatus =
+      department === 'accommodation'
+        ? request.accommodation?.status
+        : department === 'food'
+          ? request.food?.cateringStatus
+          : department === 'transport'
+            ? request.transport?.status
+            : '';
+    const shouldNotify =
+      ['accommodation', 'food', 'transport'].includes(department) &&
+      ['allocated', 'arranged', 'assigned', 'in_transit'].includes(activeStatus);
+
+    if (shouldNotify) {
+      emailService
+        .sendFacilityUpdateEmail(request, department, {
+          roomNumber: request.accommodation?.allocatedRoom,
+          assignedBy: req.user?.name || 'Super Admin',
+          vehicle: request.transport?.allocatedVehicle,
+          driver: request.transport?.allocatedDriver,
+          driverPhone: request.transport?.driverPhone,
+        })
+        .catch((err) => {
+          console.error('Admin department email notification warning:', err.message);
+        });
+    }
+
     return res.json({
       success: true,
-      message: `Updated ${department} assignment for ${request.guestName}.`,
+      message: shouldNotify
+        ? `Updated ${department} assignment for ${request.guestName}. Email notification sent.`
+        : `Updated ${department} assignment for ${request.guestName}.`,
       request,
     });
   } catch (error) {

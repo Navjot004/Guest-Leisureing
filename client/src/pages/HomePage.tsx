@@ -39,7 +39,6 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [reqAccommodation, setReqAccommodation] = useState(false);
   const [checkInDate, setCheckInDate] = useState('');
   const [checkOutDate, setCheckOutDate] = useState('');
-  const [roomType, setRoomType] = useState('Faculty Transit Room');
   const [guestsCount, setGuestsCount] = useState(1);
   const [stayNotes, setStayNotes] = useState('');
 
@@ -56,6 +55,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [transportNotes, setTransportNotes] = useState('');
 
   // Form Submission State
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<{
     referenceCode: string;
@@ -128,6 +128,32 @@ export const HomePage: React.FC<HomePageProps> = ({
     }
   };
 
+  const getLocalToday = () => {
+    const now = new Date();
+    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+    return local.toISOString().split('T')[0];
+  };
+  const todayStr = getLocalToday();
+
+  const step1Complete = Boolean(
+    guestName.trim() &&
+      guestEmail.trim() &&
+      guestPhone.trim() &&
+      hostDepartment.trim() &&
+      visitDate &&
+      purposeOfVisit.trim()
+  );
+  const step2Complete = !reqAccommodation || Boolean(checkInDate && checkOutDate && checkOutDate >= checkInDate);
+  const step3Complete = (!reqFood || meals.length > 0) && (!reqTransport || Boolean(pickupLoc.trim()));
+
+  const jumpToStep = (step: 1 | 2 | 3 | 4, elementId: string) => {
+    setActiveStep(step);
+    const el = document.getElementById(elementId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   const handleApplyStay = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -143,14 +169,34 @@ export const HomePage: React.FC<HomePageProps> = ({
       return;
     }
 
+    if (!visitDate) {
+      setFormError('Please select your Planned Date of Campus Visit.');
+      return;
+    }
+
+    if (visitDate < todayStr) {
+      setFormError('Planned Date of Campus Visit cannot be in the past.');
+      return;
+    }
+
     if (!purposeOfVisit.trim()) {
       setFormError('Please provide the official purpose of your campus visit.');
       return;
     }
 
-    // Validation 2: If Accommodation is requested, dates are required
+    // Validation 2: If Accommodation is requested, dates are required and valid
     if (reqAccommodation && (!checkInDate || !checkOutDate)) {
       setFormError('Since you requested On-Campus Lodging, please choose your Check-In and Check-Out dates.');
+      return;
+    }
+
+    if (reqAccommodation && checkInDate < todayStr) {
+      setFormError('Accommodation Check-In date cannot be in the past.');
+      return;
+    }
+
+    if (reqAccommodation && checkOutDate < checkInDate) {
+      setFormError('Check-Out date cannot be earlier than Check-In date.');
       return;
     }
 
@@ -176,8 +222,8 @@ export const HomePage: React.FC<HomePageProps> = ({
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      const effectiveCheckIn = reqAccommodation ? checkInDate : (visitDate || new Date().toISOString().split('T')[0]);
-      const effectiveCheckOut = reqAccommodation ? checkOutDate : (visitDate || new Date().toISOString().split('T')[0]);
+      const effectiveCheckIn = reqAccommodation ? checkInDate : (visitDate || todayStr);
+      const effectiveCheckOut = reqAccommodation ? checkOutDate : (visitDate || todayStr);
 
       const payload = {
         guestName: guestName.trim(),
@@ -185,12 +231,15 @@ export const HomePage: React.FC<HomePageProps> = ({
         guestPhone: guestPhone.trim(),
         designation: visitorCategory,
         institution: institution.trim(),
-        purposeOfVisit: `[Host: ${hostDepartment.trim()}${hostFacultyRef ? ' | Ref: ' + hostFacultyRef.trim() : ''}] [Visit Date: ${visitDate || effectiveCheckIn}] ${purposeOfVisit.trim()}`,
+        hostDepartment: hostDepartment.trim(),
+        hostFacultyRef: hostFacultyRef.trim(),
+        visitDate: visitDate || effectiveCheckIn,
+        purposeOfVisit: purposeOfVisit.trim(),
         accommodation: {
           selected: reqAccommodation,
           checkInDate: effectiveCheckIn,
           checkOutDate: effectiveCheckOut,
-          roomType: reqAccommodation ? roomType : 'Day Visit (No Room)',
+          roomType: reqAccommodation ? 'On-Campus Lodging' : 'Day Visit (No Room)',
           guestsCount: reqAccommodation ? guestsCount : 1,
           specialRequests: stayNotes.trim(),
         },
@@ -291,10 +340,42 @@ export const HomePage: React.FC<HomePageProps> = ({
 
             <div id="visitor-application" className="uni-card ctu-reservation-experience">
             <ol className="ctu-reservation-progress" aria-label="Application progress">
-              <li className="active"><span>01</span>Visitor details</li>
-              <li><span>02</span>Accommodation</li>
-              <li><span>03</span>Dining & transport</li>
-              <li><span>04</span>Review & submit</li>
+              <li
+                className={`${activeStep === 1 ? 'active' : ''} ${step1Complete ? 'completed' : ''}`.trim()}
+                onClick={() => jumpToStep(1, 'step-visitor')}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') jumpToStep(1, 'step-visitor'); }}
+              >
+                <span>{step1Complete ? '✓' : '01'}</span>Visitor details
+              </li>
+              <li
+                className={`${activeStep === 2 ? 'active' : ''} ${reqAccommodation && step2Complete ? 'completed' : ''}`.trim()}
+                onClick={() => jumpToStep(2, 'step-accommodation')}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') jumpToStep(2, 'step-accommodation'); }}
+              >
+                <span>{reqAccommodation && step2Complete ? '✓' : '02'}</span>Accommodation
+              </li>
+              <li
+                className={`${activeStep === 3 ? 'active' : ''} ${(reqFood || reqTransport) && step3Complete ? 'completed' : ''}`.trim()}
+                onClick={() => jumpToStep(3, 'step-dining-transport')}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') jumpToStep(3, 'step-dining-transport'); }}
+              >
+                <span>{(reqFood || reqTransport) && step3Complete ? '✓' : '03'}</span>Dining &amp; transport
+              </li>
+              <li
+                className={`${activeStep === 4 ? 'active' : ''} ${step1Complete && step2Complete && step3Complete ? 'completed' : ''}`.trim()}
+                onClick={() => jumpToStep(4, 'step-review')}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') jumpToStep(4, 'step-review'); }}
+              >
+                <span>04</span>Review &amp; submit
+              </li>
             </ol>
             {submitSuccess ? (
               <div style={{ textAlign: 'center', padding: '3rem 1.5rem' }}>
@@ -361,7 +442,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     🏛️ Visit Clearance: Registered
                   </span>
                   <span style={{ background: submitSuccess.request.accommodation?.selected ? '#FEF3C7' : '#F1F5F9', color: submitSuccess.request.accommodation?.selected ? '#92400E' : '#64748B', padding: '6px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
-                    🛏️ Lodging: {submitSuccess.request.accommodation?.selected ? (submitSuccess.request.accommodation.roomType || 'Requested') : 'Not Requested'}
+                    🛏️ Lodging: {submitSuccess.request.accommodation?.selected ? `${submitSuccess.request.accommodation.guestsCount || 1} Guest(s) Requested` : 'Not Requested'}
                   </span>
                   <span style={{ background: submitSuccess.request.food?.selected ? '#ECFDF5' : '#F1F5F9', color: submitSuccess.request.food?.selected ? '#065F46' : '#64748B', padding: '6px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 600 }}>
                     🍽️ Mess Dining: {submitSuccess.request.food?.selected ? 'Meal Slip Requested' : 'Not Requested'}
@@ -434,7 +515,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                   {/* =======================================================
                       PART 1: VISITOR IDENTIFICATION & ENDORSEMENT (MANDATORY)
                      ======================================================= */}
-                  <div className="ctu-form-step ctu-form-step-visitor" style={{ marginBottom: '2rem' }}>
+                  <div
+                    id="step-visitor"
+                    className="ctu-form-step ctu-form-step-visitor"
+                    style={{ marginBottom: '2rem' }}
+                    onFocusCapture={() => setActiveStep(1)}
+                  >
                     <div className="ctu-form-step-heading">
                       <span className="ctu-form-step-number">
                         1
@@ -554,6 +640,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <input
                           type="date"
                           className="input-text"
+                          min={todayStr}
                           value={visitDate}
                           onChange={(e) => setVisitDate(e.target.value)}
                           required
@@ -595,7 +682,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </div>
 
                     {/* FACILITY A: ON-CAMPUS LODGING */}
-                    <div className={`ctu-facility-card ${reqAccommodation ? 'selected' : ''}`}>
+                    <div
+                      id="step-accommodation"
+                      className={`ctu-facility-card ${reqAccommodation ? 'selected' : ''}`}
+                      onFocusCapture={() => setActiveStep(2)}
+                      onClick={() => setActiveStep(2)}
+                    >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                           <span className="ctu-facility-icon">🛏️</span>
@@ -621,64 +713,21 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                       {reqAccommodation ? (
                         <div className="ctu-facility-details">
-                          <div className="uni-room-grid">
-                            <div
-                              className={`uni-room-card ${roomType === 'Faculty Transit Room' ? 'selected' : ''}`}
-                              onClick={() => setRoomType('Faculty Transit Room')}
-                            >
-                              <span className="uni-room-tag">FACULTY TRANSIT</span>
-                              <div className="ctu-room-title">
-                                Faculty Transit Room
-                              </div>
-                              <p className="ctu-room-description">
-                                Single/Twin study room with study desk and attached washroom for visiting examiners & guest professors.
-                              </p>
-                              <div className="ctu-room-choice">
-                                {roomType === 'Faculty Transit Room' ? '✓ Selected' : 'Select Room'}
-                              </div>
-                            </div>
-
-                            <div
-                              className={`uni-room-card ${roomType === 'Hostel Guest Room' ? 'selected' : ''}`}
-                              onClick={() => setRoomType('Hostel Guest Room')}
-                            >
-                              <span className="uni-room-tag">HOSTEL WING</span>
-                              <div className="ctu-room-title">
-                                Hostel Guest Room
-                              </div>
-                              <p className="ctu-room-description">
-                                Dedicated visitor rooms located in Boys/Girls Hostel guest wings for student parents & research scholars.
-                              </p>
-                              <div className="ctu-room-choice">
-                                {roomType === 'Hostel Guest Room' ? '✓ Selected' : 'Select Room'}
-                              </div>
-                            </div>
-
-                            <div
-                              className={`uni-room-card ${roomType === 'Common Dormitory Bed' ? 'selected' : ''}`}
-                              onClick={() => setRoomType('Common Dormitory Bed')}
-                            >
-                              <span className="uni-room-tag">DORMITORY</span>
-                              <div className="ctu-room-title">
-                                Common Dormitory Bed
-                              </div>
-                              <p className="ctu-room-description">
-                                Shared hall bed with individual locker. Best for student delegations, workshops & university sports events.
-                              </p>
-                              <div className="ctu-room-choice">
-                                {roomType === 'Common Dormitory Bed' ? '✓ Selected' : 'Select Room'}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="responsive-form-grid" style={{ marginTop: '1rem' }}>
+                          <div className="responsive-form-grid">
                             <div>
                               <label className="label-ui" style={{ display: 'block', marginBottom: '4px' }}>Check-In Date *</label>
                               <input
                                 type="date"
                                 className="input-text"
+                                min={todayStr}
                                 value={checkInDate}
-                                onChange={(e) => setCheckInDate(e.target.value)}
+                                onChange={(e) => {
+                                  const nextIn = e.target.value;
+                                  setCheckInDate(nextIn);
+                                  if (checkOutDate && nextIn && checkOutDate < nextIn) {
+                                    setCheckOutDate(nextIn);
+                                  }
+                                }}
                                 required={reqAccommodation}
                               />
                             </div>
@@ -688,6 +737,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               <input
                                 type="date"
                                 className="input-text"
+                                min={checkInDate || todayStr}
                                 value={checkOutDate}
                                 onChange={(e) => setCheckOutDate(e.target.value)}
                                 required={reqAccommodation}
@@ -727,6 +777,13 @@ export const HomePage: React.FC<HomePageProps> = ({
                       )}
                     </div>
 
+                    {/* FACILITY B & C WRAPPER: DINING & TRANSPORT */}
+                    <div
+                      id="step-dining-transport"
+                      style={{ display: 'flex', flexDirection: 'column', gap: 'inherit' }}
+                      onFocusCapture={() => setActiveStep(3)}
+                      onClick={() => setActiveStep(3)}
+                    >
                     {/* FACILITY B: HOSTEL MESS DINING */}
                     <div className={`ctu-facility-card ${reqFood ? 'selected' : ''}`}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
@@ -902,12 +959,18 @@ export const HomePage: React.FC<HomePageProps> = ({
                         </div>
                       )}
                     </div>
+                    </div>
                   </div>
 
                   {/* =======================================================
                       PART 3: SUMMARY OVERVIEW & SUBMIT
                      ======================================================= */}
-                  <div className="ctu-form-summary">
+                  <div
+                    id="step-review"
+                    className="ctu-form-summary"
+                    onFocusCapture={() => setActiveStep(4)}
+                    onClick={() => setActiveStep(4)}
+                  >
                     <div className="ctu-form-summary-title">
                       Application Summary:
                     </div>
@@ -916,7 +979,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         🏛️ Campus Visit Clearance: Mandatory
                       </span>
                       <span className={`ctu-summary-chip ${reqAccommodation ? 'selected' : ''}`}>
-                        🛏️ Lodging: {reqAccommodation ? `${roomType} (${guestsCount} Person)` : 'Not Requested'}
+                        🛏️ Lodging: {reqAccommodation ? `${guestsCount} ${guestsCount === 1 ? 'Person' : 'Persons'}${checkInDate && checkOutDate ? ` (${checkInDate} → ${checkOutDate})` : ''}` : 'Not Requested'}
                       </span>
                       <span className={`ctu-summary-chip ${reqFood ? 'selected' : ''}`}>
                         🍽️ Mess Meals: {reqFood ? meals.join(', ') : 'Not Requested'}
@@ -1125,144 +1188,202 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </div>
 
                       {/* Step 2: Hostel Room Allotment */}
-                      <div
-                        style={{
-                          background: !trackedRequest.accommodation?.selected
-                            ? '#F8FAFC'
-                            : trackedRequest.accommodation?.status === 'allocated'
-                            ? '#F0FDF4'
-                            : '#FFFBEB',
-                          border: !trackedRequest.accommodation?.selected
-                            ? '1px dashed #CBD5E1'
-                            : trackedRequest.accommodation?.status === 'allocated'
-                            ? '1.5px solid #10B981'
-                            : '1.5px solid #F59E0B',
-                          borderRadius: '8px',
-                          padding: '1rem',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                          <span style={{ fontSize: '1.25rem' }}>🏠</span>
-                          <strong style={{ fontSize: '0.875rem', color: '#0F172A' }}>
-                            2. Hostel Room Allotment
-                          </strong>
-                        </div>
-                        <div style={{ fontSize: '0.8125rem', color: '#334155', lineHeight: 1.45 }}>
-                          {!trackedRequest.accommodation?.selected ? (
-                            <div style={{ color: '#64748B', fontSize: '0.75rem' }}>Day Visit (No Lodging Requested)</div>
-                          ) : trackedRequest.clearanceStatus !== 'approved' ? (
-                            <div style={{ color: '#92400E', fontSize: '0.75rem' }}>Awaiting Super Admin clearance first</div>
-                          ) : trackedRequest.accommodation?.allocatedRoom ? (
-                            <>
-                              <div style={{ color: '#047857', fontWeight: 700 }}>
-                                Room: {trackedRequest.accommodation.allocatedRoom}
-                              </div>
-                              <div style={{ fontSize: '0.72rem', color: '#065F46', marginTop: '2px' }}>
-                                {trackedRequest.accommodation.roomType || 'Faculty Room'} • Allotted by Warden
-                              </div>
-                            </>
-                          ) : (
-                            <>
-                              <div style={{ color: '#B45309', fontWeight: 700 }}>⏳ Dispatched to Hostel Warden</div>
-                              <div style={{ fontSize: '0.72rem', color: '#92400E', marginTop: '2px' }}>
-                                Room assignment in progress
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </div>
+                      {(() => {
+                        const accStatus = trackedRequest.accommodation?.status || 'pending';
+                        const isDoneOrAllotted = accStatus === 'allocated' || accStatus === 'completed';
+                        const isCancelled = accStatus === 'cancelled';
+                        return (
+                          <div
+                            style={{
+                              background: !trackedRequest.accommodation?.selected
+                                ? '#F8FAFC'
+                                : isCancelled
+                                  ? '#FEF2F2'
+                                  : isDoneOrAllotted
+                                    ? '#F0FDF4'
+                                    : '#FFFBEB',
+                              border: !trackedRequest.accommodation?.selected
+                                ? '1px dashed #CBD5E1'
+                                : isCancelled
+                                  ? '1.5px solid #EF4444'
+                                  : isDoneOrAllotted
+                                    ? '1.5px solid #10B981'
+                                    : '1.5px solid #F59E0B',
+                              borderRadius: '8px',
+                              padding: '1rem',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                              <span style={{ fontSize: '1.25rem' }}>🏠</span>
+                              <strong style={{ fontSize: '0.875rem', color: '#0F172A' }}>
+                                2. Hostel Room Allotment
+                              </strong>
+                            </div>
+                            <div style={{ fontSize: '0.8125rem', color: '#334155', lineHeight: 1.45 }}>
+                              {!trackedRequest.accommodation?.selected ? (
+                                <div style={{ color: '#64748B', fontSize: '0.75rem' }}>Day Visit (No Lodging Requested)</div>
+                              ) : trackedRequest.clearanceStatus !== 'approved' ? (
+                                <div style={{ color: '#92400E', fontSize: '0.75rem' }}>Awaiting Super Admin clearance first</div>
+                              ) : isCancelled ? (
+                                <div style={{ color: '#B91C1C', fontWeight: 700 }}>✕ Lodging Request Declined</div>
+                              ) : accStatus === 'completed' ? (
+                                <>
+                                  <div style={{ color: '#047857', fontWeight: 700 }}>
+                                    ✓ Checked Out ({trackedRequest.accommodation?.allocatedRoom || 'Transit Room'})
+                                  </div>
+                                  <div style={{ fontSize: '0.72rem', color: '#065F46', marginTop: '2px' }}>
+                                    {trackedRequest.accommodation?.guestsCount || 1} Guest(s) • Stay Completed
+                                  </div>
+                                </>
+                              ) : trackedRequest.accommodation?.allocatedRoom ? (
+                                <>
+                                  <div style={{ color: '#047857', fontWeight: 700 }}>
+                                    Room: {trackedRequest.accommodation.allocatedRoom}
+                                  </div>
+                                  <div style={{ fontSize: '0.72rem', color: '#065F46', marginTop: '2px' }}>
+                                    {trackedRequest.accommodation?.guestsCount || 1} Guest(s) • Allotted by Warden
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div style={{ color: '#B45309', fontWeight: 700 }}>⏳ Dispatched to Hostel Warden</div>
+                                  <div style={{ fontSize: '0.72rem', color: '#92400E', marginTop: '2px' }}>
+                                    Room assignment in progress
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Step 3: Mess Dining Passes */}
-                      <div
-                        style={{
-                          background: !trackedRequest.food?.selected
-                            ? '#F8FAFC'
-                            : trackedRequest.food?.cateringStatus === 'arranged'
-                            ? '#F0FDF4'
-                            : '#FFFBEB',
-                          border: !trackedRequest.food?.selected
-                            ? '1px dashed #CBD5E1'
-                            : trackedRequest.food?.cateringStatus === 'arranged'
-                            ? '1.5px solid #10B981'
-                            : '1.5px solid #F59E0B',
-                          borderRadius: '8px',
-                          padding: '1rem',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                          <span style={{ fontSize: '1.25rem' }}>🍽️</span>
-                          <strong style={{ fontSize: '0.875rem', color: '#0F172A' }}>
-                            3. Mess Dining Slip
-                          </strong>
-                        </div>
-                        <div style={{ fontSize: '0.8125rem', color: '#334155', lineHeight: 1.45 }}>
-                          {!trackedRequest.food?.selected ? (
-                            <div style={{ color: '#64748B', fontSize: '0.75rem' }}>Mess Dining Not Requested</div>
-                          ) : trackedRequest.clearanceStatus !== 'approved' ? (
-                            <div style={{ color: '#92400E', fontSize: '0.75rem' }}>Awaiting Super Admin clearance</div>
-                          ) : trackedRequest.food?.cateringStatus === 'arranged' ? (
-                            <>
-                              <div style={{ color: '#047857', fontWeight: 700 }}>✓ Dining Pass Issued</div>
-                              <div style={{ fontSize: '0.72rem', color: '#065F46', marginTop: '2px' }}>
-                                {trackedRequest.food.mealsRequired?.join(', ') || 'Meals'} ({trackedRequest.food.dietaryPreference || 'Veg'})
-                              </div>
-                            </>
-                          ) : (
-                            <>
-                              <div style={{ color: '#B45309', fontWeight: 700 }}>⏳ Dispatched to Mess Desk</div>
-                              <div style={{ fontSize: '0.72rem', color: '#92400E', marginTop: '2px' }}>
-                                Meal coupon preparation in progress
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </div>
+                      {(() => {
+                        const foodStatus = trackedRequest.food?.cateringStatus || 'pending';
+                        const isArrangedOrDone = foodStatus === 'arranged' || foodStatus === 'completed';
+                        const isCancelled = foodStatus === 'cancelled';
+                        return (
+                          <div
+                            style={{
+                              background: !trackedRequest.food?.selected
+                                ? '#F8FAFC'
+                                : isCancelled
+                                  ? '#FEF2F2'
+                                  : isArrangedOrDone
+                                    ? '#F0FDF4'
+                                    : '#FFFBEB',
+                              border: !trackedRequest.food?.selected
+                                ? '1px dashed #CBD5E1'
+                                : isCancelled
+                                  ? '1.5px solid #EF4444'
+                                  : isArrangedOrDone
+                                    ? '1.5px solid #10B981'
+                                    : '1.5px solid #F59E0B',
+                              borderRadius: '8px',
+                              padding: '1rem',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                              <span style={{ fontSize: '1.25rem' }}>🍽️</span>
+                              <strong style={{ fontSize: '0.875rem', color: '#0F172A' }}>
+                                3. Mess Dining Slip
+                              </strong>
+                            </div>
+                            <div style={{ fontSize: '0.8125rem', color: '#334155', lineHeight: 1.45 }}>
+                              {!trackedRequest.food?.selected ? (
+                                <div style={{ color: '#64748B', fontSize: '0.75rem' }}>Mess Dining Not Requested</div>
+                              ) : trackedRequest.clearanceStatus !== 'approved' ? (
+                                <div style={{ color: '#92400E', fontSize: '0.75rem' }}>Awaiting Super Admin clearance</div>
+                              ) : isCancelled ? (
+                                <div style={{ color: '#B91C1C', fontWeight: 700 }}>✕ Mess Request Declined</div>
+                              ) : isArrangedOrDone ? (
+                                <>
+                                  <div style={{ color: '#047857', fontWeight: 700 }}>
+                                    {foodStatus === 'completed' ? '✓ Dining Completed' : '✓ Dining Pass Issued'}
+                                  </div>
+                                  <div style={{ fontSize: '0.72rem', color: '#065F46', marginTop: '2px' }}>
+                                    {trackedRequest.food.mealsRequired?.join(', ') || 'Meals'} ({trackedRequest.food.dietaryPreference || 'Veg'})
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div style={{ color: '#B45309', fontWeight: 700 }}>⏳ Dispatched to Mess Desk</div>
+                                  <div style={{ fontSize: '0.72rem', color: '#92400E', marginTop: '2px' }}>
+                                    Meal coupon preparation in progress
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Step 4: Gate Shuttle & Transit */}
-                      <div
-                        style={{
-                          background: !trackedRequest.transport?.selected
-                            ? '#F8FAFC'
-                            : trackedRequest.transport?.allocatedDriver
-                            ? '#F0FDF4'
-                            : '#FFFBEB',
-                          border: !trackedRequest.transport?.selected
-                            ? '1px dashed #CBD5E1'
-                            : trackedRequest.transport?.allocatedDriver
-                            ? '1.5px solid #10B981'
-                            : '1.5px solid #F59E0B',
-                          borderRadius: '8px',
-                          padding: '1rem',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                          <span style={{ fontSize: '1.25rem' }}>🚗</span>
-                          <strong style={{ fontSize: '0.875rem', color: '#0F172A' }}>
-                            4. Campus Gate Transit
-                          </strong>
-                        </div>
-                        <div style={{ fontSize: '0.8125rem', color: '#334155', lineHeight: 1.45 }}>
-                          {!trackedRequest.transport?.selected ? (
-                            <div style={{ color: '#64748B', fontSize: '0.75rem' }}>Own Conveyance (No Shuttle)</div>
-                          ) : trackedRequest.clearanceStatus !== 'approved' ? (
-                            <div style={{ color: '#92400E', fontSize: '0.75rem' }}>Awaiting Super Admin clearance</div>
-                          ) : trackedRequest.transport?.allocatedDriver ? (
-                            <>
-                              <div style={{ color: '#047857', fontWeight: 700 }}>✓ Shuttle Confirmed</div>
-                              <div style={{ fontSize: '0.72rem', color: '#065F46', marginTop: '2px' }}>
-                                Driver: {trackedRequest.transport.allocatedDriver} {trackedRequest.transport.driverPhone ? `(📞 ${trackedRequest.transport.driverPhone})` : ''}
-                              </div>
-                            </>
-                          ) : (
-                            <>
-                              <div style={{ color: '#B45309', fontWeight: 700 }}>⏳ Dispatched to Fleet Desk</div>
-                              <div style={{ fontSize: '0.72rem', color: '#92400E', marginTop: '2px' }}>
-                                Pickup: {trackedRequest.transport.pickupLocation || 'Main Gate'}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </div>
+                      {(() => {
+                        const tStatus = trackedRequest.transport?.status || 'pending';
+                        const isAssignedOrDone =
+                          tStatus === 'assigned' ||
+                          tStatus === 'in_transit' ||
+                          tStatus === 'completed' ||
+                          Boolean(trackedRequest.transport?.allocatedDriver);
+                        const isCancelled = tStatus === 'cancelled';
+                        return (
+                          <div
+                            style={{
+                              background: !trackedRequest.transport?.selected
+                                ? '#F8FAFC'
+                                : isCancelled
+                                  ? '#FEF2F2'
+                                  : isAssignedOrDone
+                                    ? '#F0FDF4'
+                                    : '#FFFBEB',
+                              border: !trackedRequest.transport?.selected
+                                ? '1px dashed #CBD5E1'
+                                : isCancelled
+                                  ? '1.5px solid #EF4444'
+                                  : isAssignedOrDone
+                                    ? '1.5px solid #10B981'
+                                    : '1.5px solid #F59E0B',
+                              borderRadius: '8px',
+                              padding: '1rem',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                              <span style={{ fontSize: '1.25rem' }}>🚗</span>
+                              <strong style={{ fontSize: '0.875rem', color: '#0F172A' }}>
+                                4. Campus Gate Transit
+                              </strong>
+                            </div>
+                            <div style={{ fontSize: '0.8125rem', color: '#334155', lineHeight: 1.45 }}>
+                              {!trackedRequest.transport?.selected ? (
+                                <div style={{ color: '#64748B', fontSize: '0.75rem' }}>Own Conveyance (No Shuttle)</div>
+                              ) : trackedRequest.clearanceStatus !== 'approved' ? (
+                                <div style={{ color: '#92400E', fontSize: '0.75rem' }}>Awaiting Super Admin clearance</div>
+                              ) : isCancelled ? (
+                                <div style={{ color: '#B91C1C', fontWeight: 700 }}>✕ Shuttle Request Declined</div>
+                              ) : isAssignedOrDone ? (
+                                <>
+                                  <div style={{ color: '#047857', fontWeight: 700 }}>
+                                    {tStatus === 'completed' ? '✓ Transit Completed' : '✓ Shuttle Confirmed'}
+                                  </div>
+                                  <div style={{ fontSize: '0.72rem', color: '#065F46', marginTop: '2px' }}>
+                                    {trackedRequest.transport?.allocatedVehicle ? `${trackedRequest.transport.allocatedVehicle} • ` : ''}
+                                    Driver: {trackedRequest.transport?.allocatedDriver || 'Assigned'}
+                                    {trackedRequest.transport?.driverPhone ? ` (📞 ${trackedRequest.transport.driverPhone})` : ''}
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div style={{ color: '#B45309', fontWeight: 700 }}>⏳ Dispatched to Fleet Desk</div>
+                                  <div style={{ fontSize: '0.72rem', color: '#92400E', marginTop: '2px' }}>
+                                    Pickup: {trackedRequest.transport.pickupLocation || 'Main Gate'}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                     </div>
                   </div>
@@ -1330,11 +1451,26 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                         <div>
                           <div style={{ fontSize: '0.75rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>Campus Clearance Decision</div>
-                          <div style={{ fontSize: '1rem', fontWeight: 800, color: trackedRequest.clearanceStatus === 'approved' ? '#059669' : '#D97706' }}>
-                            {trackedRequest.clearanceStatus === 'approved' ? '✓ CLEARED FOR GATE ENTRY' : '⏳ PENDING DEAN CLEARANCE'}
+                          <div
+                            style={{
+                              fontSize: '1rem',
+                              fontWeight: 800,
+                              color:
+                                trackedRequest.clearanceStatus === 'approved'
+                                  ? '#059669'
+                                  : trackedRequest.clearanceStatus === 'rejected'
+                                    ? '#DC2626'
+                                    : '#D97706',
+                            }}
+                          >
+                            {trackedRequest.clearanceStatus === 'approved'
+                              ? '✓ CLEARED FOR GATE ENTRY'
+                              : trackedRequest.clearanceStatus === 'rejected'
+                                ? '✕ CLEARANCE REJECTED'
+                                : '⏳ PENDING DEAN CLEARANCE'}
                           </div>
                           <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
-                            {trackedRequest.clearedBy ? `Approved by ${trackedRequest.clearedBy}` : 'Dean Office queue'}
+                            {trackedRequest.clearedBy ? `Reviewed by ${trackedRequest.clearedBy}` : 'Dean Office queue'}
                           </div>
                         </div>
 
@@ -1351,7 +1487,16 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                       {/* Official Host and Purpose Details */}
                       <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', padding: '10px 14px', borderRadius: '6px', fontSize: '0.8125rem', color: '#334155', marginBottom: '1.25rem' }}>
-                        <strong>Host Department & Official Purpose:</strong> {trackedRequest.purposeOfVisit || 'Campus Academic Duty'}
+                        {trackedRequest.hostDepartment && (
+                          <div style={{ marginBottom: '4px' }}>
+                            <strong>Host Department:</strong> {trackedRequest.hostDepartment}
+                            {trackedRequest.hostFacultyRef ? ` • Host Ref: ${trackedRequest.hostFacultyRef}` : ''}
+                            {trackedRequest.visitDate ? ` • Visit Date: ${trackedRequest.visitDate}` : ''}
+                          </div>
+                        )}
+                        <div>
+                          <strong>Official Purpose:</strong> {trackedRequest.purposeOfVisit || 'Campus Academic Duty'}
+                        </div>
                       </div>
 
                       {/* Facility Summary Table */}

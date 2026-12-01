@@ -6,13 +6,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Academic Hospitality Precision • Guest Leisureing</title>
     <script>
-      (function () {
-        try {
-          var saved = localStorage.getItem('ctu-theme');
-          var theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-          document.documentElement.dataset.theme = theme;
-        } catch (_) {}
-      })();
+      try {
+        localStorage.removeItem('ctu-theme');
+        document.documentElement.dataset.theme = 'light';
+      } catch (_) {}
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

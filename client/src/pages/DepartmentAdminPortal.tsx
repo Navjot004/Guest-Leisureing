@@ -7,7 +7,6 @@ import {
   CarIcon,
   RefreshIcon,
   FileSpreadsheetIcon,
-  ArrowLeftIcon,
   CheckIcon,
 } from '../components/Icons';
 
@@ -68,14 +67,9 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   const location = useLocation();
   const { dept } = useParams<{ dept?: string }>();
 
-  const isSuperAdmin =
-    currentUser?.role === 'superadmin' ||
-    currentUser?.isSuperAdmin === true;
-
-  // Determine current active desk
+  // Lock strictly to the logged-in Department Admin's assigned department
   const resolveDeptKey = (): DepartmentKey => {
-    // If not super admin, lock strictly to the user's assigned department
-    if (!isSuperAdmin && currentUser) {
+    if (currentUser) {
       const userDept = (currentUser.adminDepartment || currentUser.department || '').toLowerCase();
       if (userDept.includes('cater') || userDept.includes('food') || userDept.includes('dining') || userDept.includes('mess')) return 'catering';
       if (userDept.includes('transport') || userDept.includes('shuttle')) return 'transport';
@@ -105,9 +99,9 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   >({});
   const [savingId, setSavingId] = useState<string | null>(null);
 
-  // Auto redirect staff if they try to access a department desk outside their jurisdiction
+  // Auto redirect department admins if they try to access a desk outside their jurisdiction
   useEffect(() => {
-    if (!isSuperAdmin && currentUser) {
+    if (currentUser) {
       const myDept = resolveDeptKey();
       const raw = (dept || location.pathname.split('/').pop() || '').toLowerCase();
       const norm = raw === 'food' || raw === 'dining' ? 'catering' : raw;
@@ -115,7 +109,7 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
         navigate(`/dept-admin/${myDept}`, { replace: true });
       }
     }
-  }, [dept, isSuperAdmin, currentUser]);
+  }, [dept, currentUser]);
 
   useEffect(() => {
     if (token) {
@@ -128,15 +122,9 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
       setLoading(true);
       setFeedback(null);
 
-      let reqRes = await fetch(`/api/dept-admin/${activeDeptKey}/requests`, {
+      const reqRes = await fetch(`/api/dept-admin/${activeDeptKey}/requests`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-
-      if ((reqRes.status === 404 || reqRes.status === 403) && isSuperAdmin) {
-        reqRes = await fetch(`/api/admin/departments/requests?department=${activeDeptKey === 'catering' ? 'food' : activeDeptKey}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      }
 
       const reqData = await reqRes.json();
       if (reqData.success && Array.isArray(reqData.requests)) {
@@ -210,7 +198,7 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
         };
       }
 
-      let res = await fetch(`/api/dept-admin/${activeDeptKey}/requests/${requestId}/assign`, {
+      const res = await fetch(`/api/dept-admin/${activeDeptKey}/requests/${requestId}/assign`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -218,21 +206,6 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
         },
         body: JSON.stringify({ assignmentData }),
       });
-
-      if (!res.ok) {
-        // Fallback to admin department route
-        res = await fetch(`/api/admin/departments/requests/${requestId}/assign`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            department: activeDeptKey === 'catering' ? 'food' : activeDeptKey,
-            assignmentData,
-          }),
-        });
-      }
 
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -259,7 +232,8 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
     } else if (activeDeptKey === 'catering') {
       currentStatus = r.food?.cateringStatus === 'arranged' ? 'allocated' : (r.food?.cateringStatus || 'pending');
     } else if (activeDeptKey === 'transport') {
-      currentStatus = r.transport?.status === 'assigned' ? 'allocated' : (r.transport?.status || 'pending');
+      const tStatus = r.transport?.status || 'pending';
+      currentStatus = tStatus === 'assigned' || tStatus === 'in_transit' ? 'allocated' : tStatus;
     }
 
     if (statusTab === 'pending' && currentStatus !== 'pending') return false;
@@ -271,6 +245,7 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
       r.guestName.toLowerCase().includes(q) ||
       (r.referenceCode || '').toLowerCase().includes(q) ||
       (r.institution || '').toLowerCase().includes(q) ||
+      (r.hostDepartment || '').toLowerCase().includes(q) ||
       (r.purposeOfVisit || '').toLowerCase().includes(q) ||
       (r.guestEmail || '').toLowerCase().includes(q)
     );
@@ -285,37 +260,68 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   const allocatedCount = requests.filter((r) => {
     if (activeDeptKey === 'accommodation') return r.accommodation?.status === 'allocated' || r.accommodation?.status === 'completed';
     if (activeDeptKey === 'catering') return r.food?.cateringStatus === 'arranged' || r.food?.cateringStatus === 'completed';
-    return r.transport?.status === 'assigned' || r.transport?.status === 'completed';
+    return ['assigned', 'in_transit', 'completed'].includes(r.transport?.status || '');
   }).length;
 
-  const handleExportCSV = () => {
-    const headers = [
-      'Ref Code',
-      'Guest Name',
-      'Email',
-      'Phone',
-      'Visitor Category',
-      'Host Dept / Purpose',
-      'Check-In',
-      'Check-Out',
-      'Room Type',
-      'Allotted Room / Details',
-      'Status',
-    ];
+  const csvCell = (val: string | number | undefined) => `"${String(val ?? '').replace(/"/g, '""')}"`;
 
-    const rows = filteredRequests.map((r) => [
-      `"${r.referenceCode}"`,
-      `"${r.guestName}"`,
-      `"${r.guestEmail}"`,
-      `"${r.guestPhone || ''}"`,
-      `"${r.designation || 'Visitor'}"`,
-      `"${(r.purposeOfVisit || '').replace(/"/g, '""')}"`,
-      `"${r.accommodation?.checkInDate || ''}"`,
-      `"${r.accommodation?.checkOutDate || ''}"`,
-      `"${r.accommodation?.roomType || 'Standard'}"`,
-      `"${r.accommodation?.allocatedRoom || 'Unassigned'}"`,
-      `"${r.accommodation?.status || 'pending'}"`,
-    ]);
+  const handleExportCSV = () => {
+    let headers: string[] = [];
+    let rows: string[][] = [];
+
+    const baseHeaders = ['Ref Code', 'Guest Name', 'Email', 'Phone', 'Visitor Category', 'Host Dept / Purpose'];
+
+    if (activeDeptKey === 'accommodation') {
+      headers = [...baseHeaders, 'Check-In', 'Check-Out', 'Room Type', 'Guests', 'Allotted Room', 'Status', 'Notes'];
+      rows = filteredRequests.map((r) => [
+        csvCell(r.referenceCode),
+        csvCell(r.guestName),
+        csvCell(r.guestEmail),
+        csvCell(r.guestPhone),
+        csvCell(r.designation || 'Visitor'),
+        csvCell(r.hostDepartment ? `${r.hostDepartment}: ${r.purposeOfVisit || ''}` : r.purposeOfVisit),
+        csvCell(r.accommodation?.checkInDate),
+        csvCell(r.accommodation?.checkOutDate),
+        csvCell(r.accommodation?.roomType || 'Faculty Transit Room'),
+        csvCell(r.accommodation?.guestsCount || 1),
+        csvCell(r.accommodation?.allocatedRoom || 'Unassigned'),
+        csvCell(r.accommodation?.status || 'pending'),
+        csvCell(r.accommodation?.adminNotes),
+      ]);
+    } else if (activeDeptKey === 'catering') {
+      headers = [...baseHeaders, 'Visit Date', 'Dietary Preference', 'Meals Required', 'Dietary Remarks', 'Catering Status', 'Mess Coupon / Notes'];
+      rows = filteredRequests.map((r) => [
+        csvCell(r.referenceCode),
+        csvCell(r.guestName),
+        csvCell(r.guestEmail),
+        csvCell(r.guestPhone),
+        csvCell(r.designation || 'Visitor'),
+        csvCell(r.hostDepartment ? `${r.hostDepartment}: ${r.purposeOfVisit || ''}` : r.purposeOfVisit),
+        csvCell(r.visitDate || r.accommodation?.checkInDate),
+        csvCell(r.food?.dietaryPreference || 'Vegetarian (Mess Thali)'),
+        csvCell((r.food?.mealsRequired || []).join(' | ')),
+        csvCell(r.food?.specialDietaryNotes),
+        csvCell(r.food?.cateringStatus || 'pending'),
+        csvCell(r.food?.adminNotes),
+      ]);
+    } else {
+      headers = [...baseHeaders, 'Pickup Location', 'Pickup Date/Time', 'Travel Details', 'Vehicle No.', 'Driver Name', 'Driver Phone', 'Status'];
+      rows = filteredRequests.map((r) => [
+        csvCell(r.referenceCode),
+        csvCell(r.guestName),
+        csvCell(r.guestEmail),
+        csvCell(r.guestPhone),
+        csvCell(r.designation || 'Visitor'),
+        csvCell(r.hostDepartment ? `${r.hostDepartment}: ${r.purposeOfVisit || ''}` : r.purposeOfVisit),
+        csvCell(r.transport?.pickupLocation || 'University Main Gate'),
+        csvCell(r.transport?.pickupDateTime),
+        csvCell(r.transport?.specialRequests),
+        csvCell(r.transport?.allocatedVehicle || 'Unassigned'),
+        csvCell(r.transport?.allocatedDriver),
+        csvCell(r.transport?.driverPhone),
+        csvCell(r.transport?.status || 'pending'),
+      ]);
+    }
 
     const csvContent = [headers.join(','), ...rows.map((row) => row.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -367,27 +373,6 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
-                onClick={() => navigate('/')}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <ArrowLeftIcon size={14} />
-                <span>Return to Portal</span>
-              </button>
-
-              {isSuperAdmin && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={() => navigate('/super-admin')}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <span>Super Admin Hub</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary"
                 onClick={loadDepartmentData}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
               >
@@ -405,7 +390,7 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
             </div>
           </div>
 
-          {/* Department Switcher Tabs */}
+          {/* Assigned Department Desk Indicator (Role is Role isolation) */}
           <div
             style={{
               marginTop: '1.25rem',
@@ -418,44 +403,10 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
               gap: '12px',
             }}
           >
-            {isSuperAdmin ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748B', textTransform: 'uppercase' }}>
-                  Super Admin Desk Switcher:
-                </span>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${activeDeptKey === 'accommodation' ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => navigate('/dept-admin/accommodation')}
-                >
-                  <BedIcon size={13} />
-                  <span>Hostel & Rooms</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`btn btn-sm ${activeDeptKey === 'catering' ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => navigate('/dept-admin/catering')}
-                >
-                  <UtensilsIcon size={13} />
-                  <span>Mess & Dining</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`btn btn-sm ${activeDeptKey === 'transport' ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => navigate('/dept-admin/transport')}
-                >
-                  <CarIcon size={13} />
-                  <span>Campus Shuttle</span>
-                </button>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '0.75rem', color: '#64748B' }}>Assigned Department Desk:</span>
-                <strong style={{ fontSize: '0.8125rem', color: '#1E3A8A' }}>{activeMeta.title}</strong>
-              </div>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '0.75rem', color: '#64748B' }}>Assigned Department Desk:</span>
+              <strong style={{ fontSize: '0.8125rem', color: '#1E3A8A' }}>{activeMeta.title}</strong>
+            </div>
 
             <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
               Logged in: <strong>{currentUser?.name || 'Staff Member'}</strong> ({currentUser?.email})
@@ -641,36 +592,98 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
                       <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
                         Host Dept & Purpose
                       </div>
+                      {r.hostDepartment && (
+                        <div style={{ fontSize: '0.75rem', color: '#1E3A8A', fontWeight: 600, marginTop: '2px' }}>
+                          {r.hostDepartment}{r.hostFacultyRef ? ` • Ref: ${r.hostFacultyRef}` : ''}
+                        </div>
+                      )}
                       <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#0F172A', marginTop: '2px' }}>
                         {r.purposeOfVisit || 'Academic Consultation'}
                       </div>
                     </div>
 
-                    <div>
-                      <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
-                        Stay Schedule
-                      </div>
-                      <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#0F172A', marginTop: '2px' }}>
-                        {r.accommodation?.checkInDate || 'TBD'} to {r.accommodation?.checkOutDate || 'TBD'}
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
-                        {r.accommodation?.guestsCount || 1} Guest(s)
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
-                        Requested Facilities
-                      </div>
-                      <div style={{ fontSize: '0.8125rem', color: '#0F172A', marginTop: '2px' }}>
-                        🛏️ {r.accommodation?.roomType || 'Faculty Transit Room'}
-                      </div>
-                      {r.food?.selected && (
-                        <div style={{ fontSize: '0.75rem', color: '#059669', marginTop: '2px' }}>
-                          🍽️ Mess Food ({(r.food.mealsRequired || []).join(', ')})
+                    {activeDeptKey === 'accommodation' ? (
+                      <>
+                        <div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
+                            Stay Schedule
+                          </div>
+                          <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#0F172A', marginTop: '2px' }}>
+                            {r.accommodation?.checkInDate || 'TBD'} to {r.accommodation?.checkOutDate || 'TBD'}
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                            {r.accommodation?.guestsCount || 1} Guest(s)
+                          </div>
                         </div>
-                      )}
-                    </div>
+
+                        <div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
+                            Requested Lodging
+                          </div>
+                          <div style={{ fontSize: '0.8125rem', color: '#0F172A', marginTop: '2px' }}>
+                            🛏️ {r.accommodation?.roomType || 'On-Campus Lodging'}
+                          </div>
+                          {r.accommodation?.specialRequests && (
+                            <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '2px' }}>
+                              Note: {r.accommodation.specialRequests}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    ) : activeDeptKey === 'catering' ? (
+                      <>
+                        <div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
+                            Visit Date & Dietary Preference
+                          </div>
+                          <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#0F172A', marginTop: '2px' }}>
+                            {r.visitDate || r.accommodation?.checkInDate || 'TBD'} • {r.food?.dietaryPreference || 'Vegetarian (Mess Thali)'}
+                          </div>
+                          {r.food?.specialDietaryNotes && (
+                            <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '2px' }}>
+                              Remarks: {r.food.specialDietaryNotes}
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
+                            Mess Meals Requested
+                          </div>
+                          <div style={{ fontSize: '0.8125rem', color: '#059669', fontWeight: 600, marginTop: '2px' }}>
+                            🍽️ {(r.food?.mealsRequired || []).join(', ') || 'Daily Mess Meals'}
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
+                            Pickup & Arrival Schedule
+                          </div>
+                          <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#0F172A', marginTop: '2px' }}>
+                            {r.transport?.pickupLocation || 'University Main Gate'}
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
+                            Time: {r.transport?.pickupDateTime || r.visitDate || 'TBD'} • Drop: {r.transport?.dropLocation || 'Campus'}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
+                            Shuttle & Travel Info
+                          </div>
+                          <div style={{ fontSize: '0.8125rem', color: '#1E3A8A', fontWeight: 600, marginTop: '2px' }}>
+                            🚗 {r.transport?.vehiclePreference || 'Campus Shuttle'} ({r.transport?.passengers || 1} pax)
+                          </div>
+                          {r.transport?.specialRequests && (
+                            <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '2px' }}>
+                              Train/Flight/Bus: {r.transport.specialRequests}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
 
                   {/* Inline Caretaker Allocation Controls */}

@@ -124,9 +124,20 @@ router.post('/login', async (req, res) => {
 
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
 
+    const getDeptDeskRedirect = (deptRaw) => {
+      const d = (deptRaw || '').toLowerCase();
+      if (d.includes('cater') || d.includes('food') || d.includes('dining') || d.includes('mess')) {
+        return '/dept-admin/catering';
+      }
+      if (d.includes('transport') || d.includes('shuttle')) {
+        return '/dept-admin/transport';
+      }
+      return '/dept-admin/accommodation';
+    };
+
     const userRedirect =
       payload.isDeptAdmin || payload.role === 'dept_admin'
-        ? '/dept-admin'
+        ? getDeptDeskRedirect(payload.adminDepartment)
         : payload.role === 'staff'
         ? '/staff-portal'
         : '/guest-dashboard';

@@ -87,21 +87,47 @@ function verifySuperAdmin(req, res, next) {
   });
 }
 
-// Middleware to ensure requester is Department Admin or Super Admin (NOT plain unpromoted staff)
-function verifyDeptAdminOrSuperAdmin(req, res, next) {
+// Middleware to ensure requester is strictly a Department Admin (blocks superadmin, staff, guest, vip)
+function verifyDeptAdmin(req, res, next) {
   verifyToken(req, res, () => {
     if (!req.user) {
       return res.status(401).json({ success: false, message: 'Access denied. No token provided.' });
     }
-    const isSuperAdmin = isSuperAdminPayload(req.user);
+    if (isSuperAdminPayload(req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. Caretaker Desks are restricted to Department Administrators only.',
+      });
+    }
     const isDeptAdmin = req.user.role === 'dept_admin' || req.user.isDeptAdmin === true;
-
-    if (isSuperAdmin || isDeptAdmin) {
+    if (isDeptAdmin) {
       return next();
     }
     return res.status(403).json({
       success: false,
-      message: 'Forbidden. Department Administrator or Super Admin privileges required.',
+      message: 'Forbidden. Department Administrator privileges required.',
+    });
+  });
+}
+
+// Middleware to ensure requester is strictly a Guest or VIP account (blocks superadmin, dept_admin, staff)
+function verifyGuest(req, res, next) {
+  verifyToken(req, res, () => {
+    if (!req.user) {
+      return res.status(401).json({ success: false, message: 'Access denied. No token provided.' });
+    }
+    if (isSuperAdminPayload(req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. Guest portal endpoints are restricted to Guest accounts.',
+      });
+    }
+    if (req.user.role === 'guest' || req.user.role === 'vip') {
+      return next();
+    }
+    return res.status(403).json({
+      success: false,
+      message: 'Forbidden. Guest or VIP account privileges required.',
     });
   });
 }
@@ -109,7 +135,8 @@ function verifyDeptAdminOrSuperAdmin(req, res, next) {
 module.exports = {
   verifyToken,
   verifySuperAdmin,
-  verifyDeptAdminOrSuperAdmin,
+  verifyDeptAdmin,
+  verifyGuest,
   isSuperAdminPayload,
   escapeRegex,
   JWT_SECRET,

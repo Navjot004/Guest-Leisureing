@@ -33,6 +33,20 @@ const guestRequestSchema = new mongoose.Schema({
     trim: true,
     default: '',
   },
+  hostDepartment: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  hostFacultyRef: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  visitDate: {
+    type: String,
+    default: '',
+  },
   purposeOfVisit: {
     type: String,
     trim: true,
@@ -135,6 +149,7 @@ const guestRequestSchema = new mongoose.Schema({
     pickupDateTime: { type: String, default: '' },
     passengers: { type: Number, default: 1 },
     vehiclePreference: { type: String, default: 'Sedan' },
+    specialRequests: { type: String, default: '' },
     allocatedVehicle: { type: String, default: '' },
     allocatedDriver: { type: String, default: '' },
     driverPhone: { type: String, default: '' },

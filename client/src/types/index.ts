@@ -94,6 +94,9 @@ export interface GuestRequestItem {
   guestPhone: string;
   designation?: string;
   institution?: string;
+  hostDepartment?: string;
+  hostFacultyRef?: string;
+  visitDate?: string;
   purposeOfVisit?: string;
   referenceCode: string;
   clearanceStatus?: 'pending' | 'approved' | 'rejected';
@@ -133,6 +136,7 @@ export interface GuestRequestItem {
     pickupDateTime?: string;
     passengers?: number;
     vehiclePreference?: string;
+    specialRequests?: string;
     allocatedVehicle?: string;
     allocatedDriver?: string;
     driverPhone?: string;

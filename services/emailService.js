@@ -90,11 +90,36 @@ function createEmailTemplate({ title, subtitle, preheader, bodyHtml, actionButto
 }
 
 /**
+ * Resolve an aligned From address so DKIM/SPF matches the configured SMTP account
+ */
+function getFromAddress() {
+  if (process.env.EMAIL_FROM && process.env.EMAIL_FROM.trim()) {
+    return process.env.EMAIL_FROM.trim();
+  }
+  if (process.env.SMTP_USER && process.env.SMTP_USER.includes('@')) {
+    return `"CT University Campus Desk" <${process.env.SMTP_USER.trim()}>`;
+  }
+  return '"CT University Campus Desk" <noreply@ctuniversity.in>';
+}
+
+/**
+ * Convert HTML body into readable plain-text fallback (reduces spam score)
+ */
+function stripHtmlToText(html = '') {
+  return String(html)
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Dispatch mail or log to preview
  */
-async function sendMail({ to, subject, html, logType, referenceCode }) {
-  const from = process.env.EMAIL_FROM || '"CT University Campus Desk" <noreply@ctuniversity.in>';
-  
+async function sendMail({ to, subject, html, text, logType, referenceCode, throwOnError = false }) {
+  const from = getFromAddress();
+  const plainText = text || stripHtmlToText(html);
+
   const logEntry = {
     id: 'MAIL-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900),
     to,
@@ -102,7 +127,7 @@ async function sendMail({ to, subject, html, logType, referenceCode }) {
     logType,
     referenceCode,
     sentAt: new Date().toISOString(),
-    status: 'delivered',
+    status: transporter ? 'delivered' : 'simulated_preview',
   };
 
   emailAuditLogs.unshift(logEntry);
@@ -120,6 +145,7 @@ async function sendMail({ to, subject, html, logType, referenceCode }) {
         from,
         to,
         subject,
+        text: plainText,
         html,
       });
       console.log('✅ Real SMTP Email sent successfully! MessageId:', info.messageId);
@@ -128,6 +154,9 @@ async function sendMail({ to, subject, html, logType, referenceCode }) {
       console.error('❌ SMTP delivery failed:', err.message);
       logEntry.status = 'failed_smtp';
       logEntry.error = err.message;
+      if (throwOnError) {
+        throw err;
+      }
       return { success: false, error: err.message };
     }
   }
@@ -472,24 +501,8 @@ async function sendStaffProvisionedEmail({ staffName, staffEmail, staffId, depar
 
 
 async function sendOTPEmail({ to, otp }) {
-  if (!transporter) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('SMTP is not configured. Configure SMTP before enabling guest registration.');
-    }
-
-    const logEntry = {
-      id: 'MAIL-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900),
-      to,
-      subject: '[CT University] Your Email Verification OTP',
-      logType: 'OTP_VERIFICATION',
-      sentAt: new Date().toISOString(),
-      status: 'simulated_preview',
-    };
-    emailAuditLogs.unshift(logEntry);
-    if (emailAuditLogs.length > 50) emailAuditLogs.pop();
-
-    console.info(`[OTP PREVIEW] Verification code for ${to}: ${otp}`);
-    return { success: true, simulated: true, logId: logEntry.id };
+  if (!transporter && process.env.NODE_ENV === 'production') {
+    throw new Error('SMTP is not configured. Configure SMTP before enabling guest registration.');
   }
 
   const html = createEmailTemplate({
@@ -520,23 +533,20 @@ async function sendOTPEmail({ to, otp }) {
     `,
   });
 
-  const from =
-    process.env.EMAIL_FROM ||
-    '"CT University Campus Desk" <noreply@ctuniversity.in>';
+  const text = `CT University Campus Visitor Portal\n\nYour email verification OTP is: ${otp}\nThis OTP is valid for 5 minutes. Do not share this code with anyone.\nIf you did not request this verification, please ignore this email.`;
 
-  const info = await transporter.sendMail({
-    from,
+  if (!transporter) {
+    console.info(`[OTP PREVIEW] Verification code for ${to}: ${otp}`);
+  }
+
+  return sendMail({
     to,
     subject: '[CT University] Your Email Verification OTP',
     html,
+    text,
+    logType: 'OTP_VERIFICATION',
+    throwOnError: true,
   });
-
-  console.log('OTP email sent:', info.messageId);
-
-  return {
-    success: true,
-    messageId: info.messageId,
-  };
 }
 
 

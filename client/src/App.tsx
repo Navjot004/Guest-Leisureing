@@ -23,27 +23,9 @@ const AuthLayout: React.FC<{
   children: React.ReactNode;
 }> = ({ activeTab, children }) => {
   const navigate = useNavigate();
-  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
-  );
-
-  const toggleTheme = () => {
-    const nextTheme = theme === 'light' ? 'dark' : 'light';
-    setTheme(nextTheme);
-    document.documentElement.dataset.theme = nextTheme;
-    localStorage.setItem('ctu-theme', nextTheme);
-  };
 
   return (
     <div className="auth-viewport">
-      <button
-        type="button"
-        className="auth-theme-toggle theme-toggle"
-        onClick={toggleTheme}
-        aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-      >
-        {theme === 'light' ? '☾' : '☀'}
-      </button>
       {/* Return to Guest Portal link */}
       <div style={{ marginBottom: '1.25rem', textAlign: 'center' }}>
         <button
@@ -160,6 +142,9 @@ const AppRoutes: React.FC = () => {
   const isStaffUser = (user: User | null) =>
     Boolean(user && user.role === 'staff' && !isDeptAdminUser(user));
 
+  const isGuestUser = (user: User | null) =>
+    Boolean(user && (user.role === 'guest' || user.role === 'vip'));
+
   const getDeptRedirect = (user: User) => {
     const dept = (user.adminDepartment || user.department || '').toLowerCase();
     if (dept.includes('cater') || dept.includes('food')) return '/dept-admin/catering';
@@ -253,39 +238,53 @@ const AppRoutes: React.FC = () => {
         />
       )}
       <Routes>
-        {/* 1. Public Arrival Gateway Homepage */}
+        {/* 1. Public Arrival Gateway Homepage (Public & Guest/VIP only) */}
         <Route
           path="/"
           element={
-            <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
-              <HomePage currentUser={currentUser} onLogout={handleLogout} />
-            </PortalLayout>
+            !currentUser || isGuestUser(currentUser) ? (
+              <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
+                <HomePage currentUser={currentUser} onLogout={handleLogout} />
+              </PortalLayout>
+            ) : (
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
+            )
           }
         />
 
         <Route
           path="/about"
           element={
-            <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
-              <AboutPage />
-            </PortalLayout>
+            !currentUser || isGuestUser(currentUser) ? (
+              <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
+                <AboutPage />
+              </PortalLayout>
+            ) : (
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
+            )
           }
         />
 
         <Route
           path="/track"
           element={
-            <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
-              <HomePage currentUser={currentUser} onLogout={handleLogout} view="tracking" />
-            </PortalLayout>
+            !currentUser || isGuestUser(currentUser) ? (
+              <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
+                <HomePage currentUser={currentUser} onLogout={handleLogout} view="tracking" />
+              </PortalLayout>
+            ) : (
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
+            )
           }
         />
 
-        {/* 2. Guest Dashboard (Protected for guests or login) */}
+        {/* 2. Guest Dashboard (Strictly Guest/VIP only) */}
         <Route
           path="/guest-dashboard"
           element={
-            currentUser ? (
+            !currentUser ? (
+              <Navigate to="/login" replace />
+            ) : isGuestUser(currentUser) ? (
               <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
                 <GuestDashboardPage
                   currentUser={currentUser}
@@ -294,7 +293,7 @@ const AppRoutes: React.FC = () => {
                 />
               </PortalLayout>
             ) : (
-              <Navigate to="/login" replace />
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
             )
           }
         />
@@ -354,9 +353,6 @@ const AppRoutes: React.FC = () => {
                       or Shuttle requests.
                     </p>
                     <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => navigate('/')}>
-                        Return to Public Portal
-                      </button>
                       <button type="button" className="btn btn-sm btn-primary" onClick={handleLogout}>
                         Sign Out
                       </button>
@@ -370,13 +366,13 @@ const AppRoutes: React.FC = () => {
           }
         />
 
-        {/* 5. Dedicated Department Admin Portals (Strictly Dept Admin or Super Admin) */}
+        {/* 5. Dedicated Department Admin Portals (Strictly Dept Admin only - Role is Role) */}
         <Route
           path="/dept-admin/:dept"
           element={
             !currentUser ? (
               <Navigate to="/login" replace />
-            ) : isSuperAdminUser(currentUser) || isDeptAdminUser(currentUser) ? (
+            ) : isDeptAdminUser(currentUser) ? (
               <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
                 <DepartmentAdminPortal
                   currentUser={currentUser}
@@ -394,8 +390,8 @@ const AppRoutes: React.FC = () => {
           element={
             !currentUser ? (
               <Navigate to="/login" replace />
-            ) : isSuperAdminUser(currentUser) || isDeptAdminUser(currentUser) ? (
-              <Navigate to="/dept-admin/accommodation" replace />
+            ) : isDeptAdminUser(currentUser) ? (
+              <Navigate to={getDeptRedirect(currentUser)} replace />
             ) : (
               <Navigate to={getDefaultRouteForUser(currentUser)} replace />
             )
@@ -425,7 +421,10 @@ const AppRoutes: React.FC = () => {
 
         {/* 7. Aliases and Default Fallback */}
         <Route path="/admin" element={<Navigate to="/super-admin" replace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route
+          path="*"
+          element={<Navigate to={currentUser ? getDefaultRouteForUser(currentUser) : '/'} replace />}
+        />
       </Routes>
     </>
   );

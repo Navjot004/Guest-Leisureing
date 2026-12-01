@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { User } from '../types';
 import {
@@ -17,22 +17,42 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const [theme, setTheme] = useState<'light' | 'dark'>(() =>
-    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
-  );
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem('ctu-theme', theme);
-  }, [theme]);
+  const isSuperAdmin =
+    currentUser?.role === 'superadmin' || currentUser?.isSuperAdmin === true;
+  const isDeptAdmin =
+    currentUser?.role === 'dept_admin' || currentUser?.isDeptAdmin === true;
+  const isStaff = currentUser?.role === 'staff' && !isDeptAdmin;
 
-  const toggleTheme = () => setTheme((current) => (current === 'light' ? 'dark' : 'light'));
+  const getDeptDeskPath = () => {
+    const dept = (currentUser?.adminDepartment || currentUser?.department || '').toLowerCase();
+    if (dept.includes('cater') || dept.includes('food')) return '/dept-admin/catering';
+    if (dept.includes('transport')) return '/dept-admin/transport';
+    return '/dept-admin/accommodation';
+  };
+
+  const homePath = currentUser
+    ? isSuperAdmin
+      ? '/super-admin'
+      : isDeptAdmin
+      ? getDeptDeskPath()
+      : isStaff
+      ? '/staff-portal'
+      : '/'
+    : '/';
 
   return (
     <header className={`portal-topbar ${location.pathname === '/' ? 'portal-topbar-public' : ''}`}>
       {/* Left: Brand Crest & Institutional Identity */}
       <div className="portal-topbar-left">
-        <a href="/" className="portal-brand-link">
+        <a
+          href={homePath}
+          className="portal-brand-link"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate(homePath);
+          }}
+        >
           <div className="portal-brand-crest">🏛️</div>
           <div className="portal-brand-text">
             <span className="portal-brand-name">CT University • Campus Visitor & Entry Portal</span>
@@ -41,9 +61,67 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
         </a>
       </div>
 
-      {/* Middle: Clean Header for Logged-In Users; Public Links for Visitors */}
+      {/* Middle: Role-aware Navigation for Logged-In Users; Public Links for Visitors */}
       <nav className="portal-header-nav">
-        {currentUser ? null : (
+        {currentUser ? (
+          isSuperAdmin ? (
+            <button
+              type="button"
+              className={`portal-nav-pill ${location.pathname.startsWith('/super-admin') ? 'active' : ''}`}
+              onClick={() => navigate('/super-admin')}
+            >
+              <span>Super Admin Hub</span>
+            </button>
+          ) : isDeptAdmin ? (
+            <button
+              type="button"
+              className={`portal-nav-pill ${location.pathname.startsWith('/dept-admin') ? 'active' : ''}`}
+              onClick={() => navigate(getDeptDeskPath())}
+            >
+              <span>My Department Desk</span>
+            </button>
+          ) : isStaff ? (
+            <button
+              type="button"
+              className={`portal-nav-pill ${location.pathname === '/staff-portal' ? 'active' : ''}`}
+              onClick={() => navigate('/staff-portal')}
+            >
+              <span>Staff Portal</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={`portal-nav-pill ${location.pathname === '/guest-dashboard' ? 'active' : ''}`}
+                onClick={() => navigate('/guest-dashboard')}
+              >
+                <span>My Dashboard</span>
+              </button>
+              <button
+                type="button"
+                className={`portal-nav-pill ${location.pathname === '/' ? 'active' : ''}`}
+                onClick={() => navigate('/')}
+              >
+                <span>New Visit Request</span>
+              </button>
+              <button
+                type="button"
+                className={`portal-nav-pill ${location.pathname === '/track' ? 'active' : ''}`}
+                onClick={() => navigate('/track')}
+              >
+                <SearchIcon size={14} />
+                <span>Track Pass</span>
+              </button>
+              <button
+                type="button"
+                className={`portal-nav-pill ${location.pathname === '/about' ? 'active' : ''}`}
+                onClick={() => navigate('/about')}
+              >
+                <span>About</span>
+              </button>
+            </>
+          )
+        ) : (
           <>
             <button
               type="button"
@@ -75,15 +153,6 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
 
       {/* Right: User Status & Sign Out */}
       <div className="portal-topbar-right">
-        <button
-          type="button"
-          className="theme-toggle"
-          onClick={toggleTheme}
-          aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-          title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-        >
-          {theme === 'light' ? '☾' : '☀'}
-        </button>
         {currentUser ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div className="portal-user-meta" style={{ textAlign: 'right' }}>
