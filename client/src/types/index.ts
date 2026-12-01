@@ -114,7 +114,12 @@ export interface GuestRequestItem {
   };
   food?: {
     selected: boolean;
-    dietaryPreference?: 'Vegetarian' | 'Non-Vegetarian' | 'Jain' | 'Vegan' | 'Other' | string;
+    dietaryPreference?:
+      | 'Vegetarian (Mess Thali)'
+      | 'Non-Vegetarian'
+      | 'Jain Meal (No Onion/Garlic)'
+      | 'Faculty Special Thali'
+      | 'Simple Canteen Snacks';
     mealsRequired?: string[];
     specialDietaryNotes?: string;
     cateringStatus?: 'pending' | 'arranged' | 'completed' | 'cancelled';

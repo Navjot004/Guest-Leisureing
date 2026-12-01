@@ -33,7 +33,7 @@ export interface DepartmentGuestRequest {
   };
   food?: {
     selected: boolean;
-    dietaryPreference?: 'Vegetarian' | 'Non-Vegetarian' | 'Jain' | 'Vegan' | 'Other';
+    dietaryPreference?: 'Vegetarian (Mess Thali)' | 'Non-Vegetarian' | 'Jain Meal (No Onion/Garlic)' | 'Faculty Special Thali' | 'Simple Canteen Snacks';
     mealsRequired?: string[];
     specialDietaryNotes?: string;
     cateringStatus?: 'pending' | 'arranged' | 'completed' | 'cancelled';
@@ -113,7 +113,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
     specialAccommodationRequests: '',
     // Food Selection
     foodNeeded: true,
-    dietaryPreference: 'Vegetarian' as 'Vegetarian' | 'Non-Vegetarian' | 'Jain' | 'Vegan' | 'Other',
+    dietaryPreference: 'Vegetarian (Mess Thali)',
     mealsBreakfast: true,
     mealsLunch: true,
     mealsDinner: true,
@@ -247,7 +247,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
           guestsCount: 1,
           specialAccommodationRequests: '',
           foodNeeded: true,
-          dietaryPreference: 'Vegetarian',
+          dietaryPreference: 'Vegetarian (Mess Thali)',
           mealsBreakfast: true,
           mealsLunch: true,
           mealsDinner: true,
@@ -867,7 +867,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                       </td>
                       <td>
                         <span className="label-ui" style={{ fontSize: '0.75rem' }}>
-                          {r.food?.dietaryPreference || 'Vegetarian'}
+                          {r.food?.dietaryPreference || 'Vegetarian (Mess Thali)'}
                         </span>
                       </td>
                       <td>
@@ -1108,11 +1108,11 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                             value={formData.dietaryPreference}
                             onChange={(e) => setFormData({ ...formData, dietaryPreference: e.target.value as any })}
                           >
-                            <option value="Vegetarian">Vegetarian</option>
+                            <option value="Vegetarian (Mess Thali)">Vegetarian (Mess Thali)</option>
                             <option value="Non-Vegetarian">Non-Vegetarian</option>
-                            <option value="Jain">Jain (No Root Veg)</option>
-                            <option value="Vegan">Vegan</option>
-                            <option value="Other">Other</option>
+                            <option value="Jain Meal (No Onion/Garlic)">Jain Meal (No Onion/Garlic)</option>
+                            <option value="Faculty Special Thali">Faculty Special Thali</option>
+                            <option value="Simple Canteen Snacks">Simple Canteen Snacks</option>
                           </select>
                         </div>
                         <div>

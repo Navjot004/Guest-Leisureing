@@ -65,7 +65,7 @@ router.post('/', optionalAuth, async (req, res) => {
       },
       food: {
         selected: Boolean(food?.selected),
-        dietaryPreference: food?.dietaryPreference || 'Vegetarian',
+        dietaryPreference: food?.dietaryPreference || 'Vegetarian (Mess Thali)',
         mealsRequired: Array.isArray(food?.mealsRequired) ? food.mealsRequired : [],
         specialDietaryNotes: food?.specialDietaryNotes || '',
         cateringStatus: 'pending',

@@ -101,8 +101,9 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   const [statusTab, setStatusTab] = useState<'pending' | 'allocated' | 'all'>('pending');
   const [searchTerm, setSearchTerm] = useState('');
 
-  // Inline allocation state for cards: { [requestId]: { room: string, notes: string, status: string } }
-  const [inlineAllotments, setInlineAllotments] = useState<Record<string, { room: string; notes: string; status: string }>>({});
+  const [inlineAllotments, setInlineAllotments] = useState<
+    Record<string, { room: string; notes: string; status: string; vehicle: string; driver: string; driverPhone: string }>
+  >({});
   const [savingId, setSavingId] = useState<string | null>(null);
 
   // Auto redirect staff if they try to access a department desk outside their jurisdiction
@@ -142,12 +143,15 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
       if (reqData.success && Array.isArray(reqData.requests)) {
         setRequests(reqData.requests);
         // Initialize inline allotment state for all loaded requests
-        const initialMap: Record<string, { room: string; notes: string; status: string }> = {};
+        const initialMap: Record<string, { room: string; notes: string; status: string; vehicle: string; driver: string; driverPhone: string }> = {};
         reqData.requests.forEach((r: GuestRequestItem) => {
           initialMap[r._id] = {
             room: r.accommodation?.allocatedRoom || '',
-            notes: r.accommodation?.adminNotes || r.food?.adminNotes || '',
-            status: r.accommodation?.status || 'pending',
+            notes: r.accommodation?.adminNotes || r.food?.adminNotes || r.transport?.adminNotes || '',
+            status: r.accommodation?.status || r.food?.cateringStatus || r.transport?.status || 'pending',
+            vehicle: r.transport?.allocatedVehicle || '',
+            driver: r.transport?.allocatedDriver || '',
+            driverPhone: r.transport?.driverPhone || '',
           };
         });
         setInlineAllotments(initialMap);
@@ -167,10 +171,25 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
       const reqItem = requests.find((r) => r._id === requestId);
       if (!reqItem) return;
 
-      const currentForm = inlineAllotments[requestId] || { room: '', notes: '', status: 'allocated' };
+      const currentForm = inlineAllotments[requestId] || {
+        room: '',
+        notes: '',
+        status: 'allocated',
+        vehicle: '',
+        driver: '',
+        driverPhone: '',
+      };
       const newStatus = overrideStatus || currentForm.status || 'allocated';
 
-      let assignmentData: any = {};
+      if (
+        activeDeptKey === 'transport' &&
+        newStatus === 'allocated' &&
+        (!currentForm.vehicle.trim() || !currentForm.driver.trim() || !currentForm.driverPhone.trim())
+      ) {
+        throw new Error('Enter the vehicle number, driver name, and driver phone before approving this request.');
+      }
+
+      let assignmentData: Record<string, string> = {};
       if (activeDeptKey === 'accommodation') {
         assignmentData = {
           allocatedRoom: currentForm.room || 'Room 101',
@@ -179,13 +198,15 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
         };
       } else if (activeDeptKey === 'catering') {
         assignmentData = {
-          cateringStatus: newStatus === 'pending' ? 'pending' : 'arranged',
+          cateringStatus: newStatus === 'allocated' ? 'arranged' : newStatus,
           adminNotes: currentForm.notes,
         };
       } else if (activeDeptKey === 'transport') {
         assignmentData = {
-          allocatedVehicle: 'Campus Shuttle',
-          status: newStatus === 'pending' ? 'pending' : 'assigned',
+          allocatedVehicle: currentForm.vehicle,
+          allocatedDriver: currentForm.driver,
+          driverPhone: currentForm.driverPhone,
+          status: newStatus === 'allocated' ? 'assigned' : newStatus,
           adminNotes: currentForm.notes,
         };
       }
@@ -536,13 +557,30 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
         ) : (
           <div>
             {filteredRequests.map((r) => {
-              const currentInline = inlineAllotments[r._id] || { room: '', notes: '', status: 'pending' };
+              const currentInline = inlineAllotments[r._id] || {
+                room: '',
+                notes: '',
+                status: 'pending',
+                vehicle: '',
+                driver: '',
+                driverPhone: '',
+              };
+              const departmentStatus =
+                activeDeptKey === 'accommodation'
+                  ? r.accommodation?.status || 'pending'
+                  : activeDeptKey === 'catering'
+                    ? r.food?.cateringStatus || 'pending'
+                    : r.transport?.status || 'pending';
+              const isCompleted = departmentStatus === 'completed';
+              const isCancelled = departmentStatus === 'cancelled';
               const isAllocated =
                 activeDeptKey === 'accommodation'
                   ? r.accommodation?.status === 'allocated' || r.accommodation?.status === 'completed'
                   : activeDeptKey === 'catering'
-                  ? r.food?.cateringStatus === 'arranged'
-                  : r.transport?.status === 'assigned';
+                  ? r.food?.cateringStatus === 'arranged' || r.food?.cateringStatus === 'completed'
+                  : r.transport?.status === 'assigned' ||
+                    r.transport?.status === 'in_transit' ||
+                    r.transport?.status === 'completed';
 
               return (
                 <div key={r._id} className="dept-request-card">
@@ -583,11 +621,17 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
                           borderRadius: '12px',
                           fontSize: '0.75rem',
                           fontWeight: 700,
-                          background: isAllocated ? '#ECFDF5' : '#FEF3C7',
-                          color: isAllocated ? '#065F46' : '#92400E',
+                          background: isCancelled ? '#FEF2F2' : isAllocated ? '#ECFDF5' : '#FEF3C7',
+                          color: isCancelled ? '#991B1B' : isAllocated ? '#065F46' : '#92400E',
                         }}
                       >
-                        {isAllocated ? '✓ Allotted & Approved' : '🟡 Awaiting Room Allotment'}
+                        {isCancelled
+                          ? 'Declined'
+                          : isCompleted
+                            ? 'Completed'
+                            : isAllocated
+                              ? '✓ Allotted & Approved'
+                              : '🟡 Awaiting Allocation'}
                       </span>
                     </div>
                   </div>
@@ -693,10 +737,52 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
                           />
                         </div>
                       ) : (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <span style={{ fontSize: '0.8125rem', color: '#1E3A8A', fontWeight: 600 }}>
                             Pickup: {r.transport?.pickupLocation || 'University Main Gate'} ({r.transport?.pickupDateTime || 'TBD'})
                           </span>
+                          <input
+                            type="text"
+                            className="input-text"
+                            aria-label="Vehicle number"
+                            placeholder="Vehicle No."
+                            value={currentInline.vehicle}
+                            onChange={(e) =>
+                              setInlineAllotments({
+                                ...inlineAllotments,
+                                [r._id]: { ...currentInline, vehicle: e.target.value },
+                              })
+                            }
+                            style={{ width: '120px', height: '32px', fontSize: '0.8125rem' }}
+                          />
+                          <input
+                            type="text"
+                            className="input-text"
+                            aria-label="Driver name"
+                            placeholder="Driver Name"
+                            value={currentInline.driver}
+                            onChange={(e) =>
+                              setInlineAllotments({
+                                ...inlineAllotments,
+                                [r._id]: { ...currentInline, driver: e.target.value },
+                              })
+                            }
+                            style={{ width: '140px', height: '32px', fontSize: '0.8125rem' }}
+                          />
+                          <input
+                            type="tel"
+                            className="input-text"
+                            aria-label="Driver phone"
+                            placeholder="Driver Phone"
+                            value={currentInline.driverPhone}
+                            onChange={(e) =>
+                              setInlineAllotments({
+                                ...inlineAllotments,
+                                [r._id]: { ...currentInline, driverPhone: e.target.value },
+                              })
+                            }
+                            style={{ width: '140px', height: '32px', fontSize: '0.8125rem' }}
+                          />
                         </div>
                       )}
                     </div>
@@ -711,21 +797,31 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                       >
                         <CheckIcon size={13} />
-                        <span>{savingId === r._id ? 'Saving...' : isAllocated ? 'Update Allotment' : 'Approve & Allot Room'}</span>
+                        <span>
+                          {savingId === r._id
+                            ? 'Saving...'
+                            : isAllocated
+                              ? 'Update Assignment'
+                              : activeDeptKey === 'catering'
+                                ? 'Approve & Arrange Meals'
+                                : activeDeptKey === 'transport'
+                                  ? 'Approve & Assign Vehicle'
+                                  : 'Approve & Allot Room'}
+                        </span>
                       </button>
 
-                      {isAllocated && (
+                      {isAllocated && !isCompleted && (
                         <button
                           type="button"
                           className="btn btn-sm btn-secondary"
                           disabled={savingId === r._id}
                           onClick={() => handleUpdateAllocation(r._id, 'completed')}
                         >
-                          Mark Check-Out
+                          {activeDeptKey === 'accommodation' ? 'Mark Check-Out' : 'Mark Completed'}
                         </button>
                       )}
 
-                      {!isAllocated && (
+                      {departmentStatus === 'pending' && (
                         <button
                           type="button"
                           className="btn btn-sm btn-secondary"
