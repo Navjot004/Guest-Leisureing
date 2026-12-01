@@ -55,7 +55,7 @@ function createEmailTemplate({ title, subtitle, preheader, bodyHtml, actionButto
       <div class="header">
         <div style="font-size: 24px; margin-bottom: 6px;">🏛️</div>
         <h1 class="brand-title">CT UNIVERSITY</h1>
-        <div class="brand-sub">Campus Visitor & Hospitality Clearance Portal • Dept of CSE</div>
+        <div class="brand-sub">Campus Visitor & Hospitality Clearance Portal • Ludhiana</div>
       </div>
       
       <div class="content">

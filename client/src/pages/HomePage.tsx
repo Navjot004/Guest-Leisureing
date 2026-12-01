@@ -29,7 +29,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [guestPhone, setGuestPhone] = useState(currentUser?.phone || '');
   const [visitorCategory, setVisitorCategory] = useState('External Examiner (PhD/Viva)');
   const [institution, setInstitution] = useState('');
-  const [hostDepartment, setHostDepartment] = useState('Department of Computer Science & Engineering');
+  const [hostDepartment, setHostDepartment] = useState('');
   const [hostFacultyRef, setHostFacultyRef] = useState('');
   const [visitDate, setVisitDate] = useState('');
   const [purposeOfVisit, setPurposeOfVisit] = useState('');
@@ -1419,7 +1419,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                             CT UNIVERSITY • OFFICIAL DIGITAL ENTRY PASS
                           </div>
                           <div style={{ fontSize: '0.75rem', color: '#93C5FD' }}>
-                            Campus Visitor Clearance & Hospitality Facility Permit • Dept of CSE
+                            Campus Visitor Clearance &amp; Hospitality Facility Permit • {trackedRequest.hostDepartment || 'CT University Campus'}
                           </div>
                         </div>
                       </div>

@@ -55,8 +55,8 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
         >
           <div className="portal-brand-crest">🏛️</div>
           <div className="portal-brand-text">
-            <span className="portal-brand-name">CT University • Campus Visitor & Entry Portal</span>
-            <span className="portal-brand-sub">Department of Computer Science & Engineering</span>
+            <span className="portal-brand-name">CT University • Campus Visitor &amp; Entry Portal</span>
+            <span className="portal-brand-sub">Campus Administration &amp; Hospitality Services</span>
           </div>
         </a>
       </div>

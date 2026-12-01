@@ -129,7 +129,7 @@ export const AboutPage: React.FC = () => {
           </div>
           <div>
             <span>Ferozepur Road, Ludhiana, Punjab</span>
-            <span>Department of Computer Science & Engineering</span>
+            <span>Campus Visitor &amp; Hospitality Services</span>
           </div>
         </footer>
       </main>
