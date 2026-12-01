@@ -119,10 +119,25 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
               >
                 <span>About</span>
               </button>
+              <button
+                type="button"
+                className={`portal-nav-pill ${location.pathname === '/guidelines' ? 'active' : ''}`}
+                onClick={() => navigate('/guidelines')}
+              >
+                <span>Guidelines</span>
+              </button>
             </>
           )
         ) : (
           <>
+            <button
+              type="button"
+              className={`portal-nav-pill ${location.pathname === '/' ? 'active' : ''}`}
+              onClick={() => navigate('/')}
+            >
+              <span>Visit Request</span>
+            </button>
+
             <button
               type="button"
               className={`portal-nav-pill ${location.pathname === '/about' ? 'active' : ''}`}
@@ -142,10 +157,10 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
 
             <button
               type="button"
-              className={`portal-nav-pill ${location.pathname === '/about' && location.hash === '#visitor-guidelines' ? 'active' : ''}`}
-              onClick={() => navigate('/about#visitor-guidelines')}
+              className={`portal-nav-pill ${location.pathname === '/guidelines' ? 'active' : ''}`}
+              onClick={() => navigate('/guidelines')}
             >
-              <span>🕒 Campus Visitor Guidelines</span>
+              <span>🕒 Visitor Guidelines</span>
             </button>
           </>
         )}
@@ -156,15 +171,19 @@ export const MainHeader: React.FC<MainHeaderProps> = ({
         {currentUser ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div className="portal-user-meta" style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div className="portal-user-name">
                 {currentUser.name}
               </div>
-              <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>
+              <div className="portal-user-role">
                 {currentUser.role === 'superadmin'
                   ? 'Super Administrator'
                   : currentUser.role === 'dept_admin' || currentUser.isDeptAdmin
                   ? `${currentUser.adminDepartment || currentUser.department || 'Department'} Admin`
-                  : `${currentUser.role || 'Staff'} Account`}
+                  : currentUser.role === 'vip'
+                  ? 'VIP Guest Account'
+                  : currentUser.role === 'guest'
+                  ? 'Guest Account'
+                  : 'Staff Account'}
               </div>
             </div>
 

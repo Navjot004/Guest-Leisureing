@@ -78,7 +78,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     const refParam = params.get('ref');
 
     if (location.pathname === '/' && tabParam === 'guidelines') {
-      navigate('/about#visitor-guidelines', { replace: true });
+      navigate('/guidelines', { replace: true });
       return;
     }
 

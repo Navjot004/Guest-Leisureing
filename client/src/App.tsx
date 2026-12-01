@@ -11,6 +11,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
 import { HomePage } from './pages/HomePage';
 import { AboutPage } from './pages/AboutPage';
+import { GuidelinesPage } from './pages/GuidelinesPage';
 import { GuestDashboardPage } from './pages/GuestDashboardPage';
 import { DepartmentAdminPortal } from './pages/DepartmentAdminPortal';
 import { LockIcon, UserPlusIcon, ShieldIcon } from './components/Icons';
@@ -258,6 +259,19 @@ const AppRoutes: React.FC = () => {
             !currentUser || isGuestUser(currentUser) ? (
               <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
                 <AboutPage />
+              </PortalLayout>
+            ) : (
+              <Navigate to={getDefaultRouteForUser(currentUser)} replace />
+            )
+          }
+        />
+
+        <Route
+          path="/guidelines"
+          element={
+            !currentUser || isGuestUser(currentUser) ? (
+              <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
+                <GuidelinesPage />
               </PortalLayout>
             ) : (
               <Navigate to={getDefaultRouteForUser(currentUser)} replace />

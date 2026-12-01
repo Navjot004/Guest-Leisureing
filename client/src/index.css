@@ -3265,6 +3265,17 @@ select.text-input {
   margin: 0;
 }
 
+.portal-user-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.portal-user-role {
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+}
+
 .portal-topbar-public {
   position: absolute;
   width: 100%;
@@ -3276,8 +3287,27 @@ select.text-input {
 
 .portal-topbar-public .portal-brand-name,
 .portal-topbar-public .portal-brand-sub,
-.portal-topbar-public .portal-nav-pill {
+.portal-topbar-public .portal-user-name {
   color: #FFFFFF;
+}
+
+.portal-topbar-public .portal-user-role {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.portal-topbar-public .portal-nav-pill {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.portal-topbar-public .portal-nav-pill:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
+}
+
+.portal-topbar-public .portal-nav-pill.active {
+  background: #FFFFFF;
+  color: #142D57;
+  font-weight: 700;
 }
 
 .portal-topbar-public .portal-brand-crest {

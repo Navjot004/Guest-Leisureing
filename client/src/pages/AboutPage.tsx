@@ -113,79 +113,14 @@ export const AboutPage: React.FC = () => {
           </div>
         </section>
 
-        <section id="visitor-guidelines" className="uni-card ctu-about-guidelines">
-          <div className="uni-card-header">
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0F172A', marginBottom: '4px' }}>
-              CT University • Campus Visitor & Hostel Guidelines
-            </h2>
-            <p style={{ fontSize: '0.8125rem', color: '#64748B', margin: 0 }}>
-              Please review the institutional transit lodging, mess schedule, and security check-in protocols.
-            </p>
-          </div>
-
-          <div className="uni-card-body">
-            <div className="responsive-form-grid" style={{ marginBottom: '1.5rem' }}>
-              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '1.25rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '1.25rem' }}>🪪</span>
-                  <strong style={{ color: '#0F172A', fontSize: '0.95rem' }}>Gate Check-In & Photo ID</strong>
-                </div>
-                <p style={{ fontSize: '0.8125rem', color: '#475569', lineHeight: '1.5', margin: 0 }}>
-                  All external visitors must carry a valid Government-issued Photo ID (Aadhaar / Voter ID / Passport / Institutional Faculty ID) and present their Reference Code at the Main Security Gate.
-                </p>
-              </div>
-
-              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '1.25rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '1.25rem' }}>🚪</span>
-                  <strong style={{ color: '#0F172A', fontSize: '0.95rem' }}>Gate Curfew & Check-In Timings</strong>
-                </div>
-                <p style={{ fontSize: '0.8125rem', color: '#475569', lineHeight: '1.5', margin: 0 }}>
-                  Standard Check-in is from 12:00 PM onwards, and Check-out is by 11:00 AM. In accordance with university campus security, main hostel gates close at 10:00 PM strictly. Late arrivals must inform the Caretaker Desk in advance.
-                </p>
-              </div>
-
-              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '1.25rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '1.25rem' }}>🍽️</span>
-                  <strong style={{ color: '#0F172A', fontSize: '0.95rem' }}>Hostel Mess Meal Timings</strong>
-                </div>
-                <div style={{ fontSize: '0.8125rem', color: '#475569', lineHeight: '1.6' }}>
-                  <div>• <strong>Breakfast:</strong> 07:30 AM – 09:15 AM</div>
-                  <div>• <strong>Lunch:</strong> 12:15 PM – 02:00 PM</div>
-                  <div>• <strong>Dinner:</strong> 07:30 PM – 09:15 PM</div>
-                  <div style={{ marginTop: '4px', fontSize: '0.75rem', color: '#64748B' }}>
-                    Standard pure vegetarian thali served. For special dietary needs, kindly inform the mess supervisor.
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '1.25rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '1.25rem' }}>🚭</span>
-                  <strong style={{ color: '#0F172A', fontSize: '0.95rem' }}>Campus Decorum & Prohibitions</strong>
-                </div>
-                <p style={{ fontSize: '0.8125rem', color: '#475569', lineHeight: '1.5', margin: 0 }}>
-                  CT University maintains a strict zero-tolerance policy against smoking, alcohol, and narcotic substances on campus premises. Please maintain academic decorum and respect hostel quiet hours after 10:00 PM.
-                </p>
-              </div>
-            </div>
-
-            <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
-              <div>
-                <div style={{ fontWeight: 700, color: '#1E3A8A', fontSize: '0.9rem' }}>
-                  Hostel Warden & Caretaker Allotment Helpdesk
-                </div>
-                <div style={{ fontSize: '0.8125rem', color: '#1E40AF', marginTop: '2px' }}>
-                  For urgent room verification or night transit inquiries, contact the Facility Control Room.
-                </div>
-              </div>
-              <div style={{ fontSize: '0.875rem', fontWeight: 700, color: '#1E3A8A' }}>
-                📞 +91 161 520 2222 / 520 2200
-              </div>
-            </div>
-          </div>
-        </section>
+        <div style={{ maxWidth: '1180px', margin: '0 auto 3.5rem', padding: '0 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>
+            Planning an upcoming campus visit? Review check-in ID rules, curfew hours, and mess timings.
+          </span>
+          <button type="button" className="btn btn-secondary" onClick={() => navigate('/guidelines')}>
+            View Campus Visitor Guidelines →
+          </button>
+        </div>
 
         <footer className="ctu-footer">
           <div>
