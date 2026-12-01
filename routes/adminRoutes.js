@@ -1165,6 +1165,29 @@ router.get('/departments/requests', async (req, res) => {
   }
 });
 
+// @route   DELETE /api/admin/departments/requests/:id
+// @desc    Delete a guest service request
+router.delete('/departments/requests/:id', async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid guest request ID.' });
+    }
+
+    const request = await GuestRequest.findByIdAndDelete(req.params.id);
+    if (!request) {
+      return res.status(404).json({ success: false, message: 'Guest request not found.' });
+    }
+
+    return res.json({
+      success: true,
+      message: `Guest request ${request.referenceCode} deleted successfully.`,
+    });
+  } catch (error) {
+    console.error('Error deleting guest request:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 // @route   POST /api/admin/departments/requests
 // @desc    Create a new guest hospitality request with selections for accommodation, food, and transport
 router.post('/departments/requests', async (req, res) => {
@@ -1207,7 +1230,7 @@ router.post('/departments/requests', async (req, res) => {
       },
       food: {
         selected: Boolean(food?.selected),
-        dietaryPreference: food?.dietaryPreference || 'Vegetarian',
+        dietaryPreference: food?.dietaryPreference || 'Vegetarian (Mess Thali)',
         mealsRequired: Array.isArray(food?.mealsRequired) ? food.mealsRequired : [],
         specialDietaryNotes: food?.specialDietaryNotes || '',
         cateringStatus: food?.cateringStatus || 'pending',

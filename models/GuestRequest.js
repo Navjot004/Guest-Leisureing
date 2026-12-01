@@ -82,26 +82,50 @@ const guestRequestSchema = new mongoose.Schema({
   },
 
   // 2. Food & Dining Requirement
-  food: {
-    selected: { type: Boolean, default: false },
-    dietaryPreference: {
-      type: String,
-      enum: ['Vegetarian', 'Non-Vegetarian', 'Jain', 'Vegan', 'Other'],
-      default: 'Vegetarian',
-    },
-    mealsRequired: {
-      type: [String],
-      default: [],
-    },
-    specialDietaryNotes: { type: String, default: '' },
-    cateringStatus: {
-      type: String,
-      enum: ['pending', 'arranged', 'completed', 'cancelled'],
-      default: 'pending',
-    },
-    assignedBy: { type: String, default: '' },
-    adminNotes: { type: String, default: '' },
+ food: {
+  selected: {
+    type: Boolean,
+    default: false,
   },
+
+  dietaryPreference: {
+    type: String,
+    enum: [
+      'Vegetarian (Mess Thali)',
+      'Non-Vegetarian',
+      'Jain Meal (No Onion/Garlic)',
+      'Faculty Special Thali',
+      'Simple Canteen Snacks',
+    ],
+    default: 'Vegetarian (Mess Thali)',
+  },
+
+  mealsRequired: {
+    type: [String],
+    default: [],
+  },
+
+  specialDietaryNotes: {
+    type: String,
+    default: '',
+  },
+
+  cateringStatus: {
+    type: String,
+    enum: ['pending', 'arranged', 'completed', 'cancelled'],
+    default: 'pending',
+  },
+
+  assignedBy: {
+    type: String,
+    default: '',
+  },
+
+  adminNotes: {
+    type: String,
+    default: '',
+  },
+},
 
   // 3. Transport Requirement
   transport: {

@@ -196,7 +196,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         },
         food: {
           selected: reqFood,
-          dietaryPreference: reqFood ? dietaryPref : 'Vegetarian',
+          dietaryPreference: reqFood ? dietaryPref : 'Vegetarian (Mess Thali)',
           mealsRequired: reqFood ? meals : [],
           specialDietaryNotes: foodNotes.trim(),
         },
@@ -769,15 +769,30 @@ export const HomePage: React.FC<HomePageProps> = ({
                             <div>
                               <label className="label-ui" style={{ display: 'block', marginBottom: '4px' }}>Dietary Preference</label>
                               <select
-                                className="input-text"
-                                value={dietaryPref}
-                                onChange={(e) => setDietaryPref(e.target.value)}
-                              >
-                                <option value="Vegetarian (Mess Thali)">Vegetarian (Hostel Mess Thali)</option>
-                                <option value="Jain Meal (No Onion/Garlic)">Jain Meal (No Onion/Garlic)</option>
-                                <option value="Faculty Special Thali">Faculty Special Guest Thali</option>
-                                <option value="Simple Canteen Snacks">Simple Canteen / Tea-Coffee Only</option>
-                              </select>
+  className="input-text"
+  value={dietaryPref}
+  onChange={(e) => setDietaryPref(e.target.value)}
+>
+  <option value="Vegetarian (Mess Thali)">
+    Vegetarian (Hostel Mess Thali)
+  </option>
+
+  <option value="Non-Vegetarian">
+    Non-Vegetarian
+  </option>
+
+  <option value="Jain Meal (No Onion/Garlic)">
+    Jain Meal (No Onion/Garlic)
+  </option>
+
+  <option value="Faculty Special Thali">
+    Faculty Special Guest Thali
+  </option>
+
+  <option value="Simple Canteen Snacks">
+    Simple Canteen / Tea-Coffee Only
+  </option>
+</select>
                             </div>
 
                             <div>

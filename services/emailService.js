@@ -284,7 +284,33 @@ async function sendFacilityUpdateEmail(request, facilityType, details = {}) {
   let bodyHtml = '';
   let subject = '';
 
-  if (facilityType === 'accommodation') {
+  const status =
+    facilityType === 'food'
+      ? request.food?.cateringStatus
+      : facilityType === 'transport'
+        ? request.transport?.status
+        : request.accommodation?.status;
+  const facilityName =
+    facilityType === 'food'
+      ? 'Catering'
+      : facilityType === 'transport'
+        ? 'Transport'
+        : 'Accommodation';
+
+  if (status === 'cancelled' || status === 'completed') {
+    const completed = status === 'completed';
+    title = completed ? `${facilityName} Service Completed` : `${facilityName} Request Cancelled`;
+    subtitle = completed
+      ? `Dear ${request.guestName}, your ${facilityName.toLowerCase()} service has been marked complete.`
+      : `Dear ${request.guestName}, your ${facilityName.toLowerCase()} request was not approved.`;
+    subject = `[CT University] ${facilityName} ${completed ? 'Completed' : 'Request Update'} (Ref #${request.referenceCode})`;
+    bodyHtml = `
+      <p style="font-size: 14px; color: #475569;">
+        Your ${facilityName.toLowerCase()} request status is now
+        <strong>${completed ? 'completed' : 'cancelled'}</strong>.
+      </p>
+    `;
+  } else if (facilityType === 'accommodation') {
     title = 'Hostel Room Allotted! 🏠';
     subtitle = `Dear ${request.guestName}, your on-campus transit accommodation has been confirmed by the Hostel Warden.`;
     subject = `[CT University] Room Allotted: ${details.roomNumber || request.accommodation?.allocatedRoom} (Ref #${request.referenceCode})`;
@@ -328,7 +354,7 @@ async function sendFacilityUpdateEmail(request, facilityType, details = {}) {
         <div style="font-size: 18px; font-weight: 800; color: #1E3A8A; margin: 4px 0;">
           ${request.food?.mealsRequired?.join(', ') || 'Hostel Mess Thali'}
         </div>
-        <div style="font-size: 12px; color: #2563EB;">Dietary Preference: ${request.food?.dietaryPreference || 'Vegetarian'}</div>
+        <div style="font-size: 12px; color: #2563EB;">Dietary Preference: ${request.food?.dietaryPreference || 'Vegetarian (Mess Thali)'}</div>
       </div>
 
       <p style="font-size: 13px; color: #475569;">
@@ -447,9 +473,23 @@ async function sendStaffProvisionedEmail({ staffName, staffEmail, staffId, depar
 
 async function sendOTPEmail({ to, otp }) {
   if (!transporter) {
-    throw new Error(
-      'SMTP is not configured. Please check your backend .env file.'
-    );
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('SMTP is not configured. Configure SMTP before enabling guest registration.');
+    }
+
+    const logEntry = {
+      id: 'MAIL-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900),
+      to,
+      subject: '[CT University] Your Email Verification OTP',
+      logType: 'OTP_VERIFICATION',
+      sentAt: new Date().toISOString(),
+      status: 'simulated_preview',
+    };
+    emailAuditLogs.unshift(logEntry);
+    if (emailAuditLogs.length > 50) emailAuditLogs.pop();
+
+    console.info(`[OTP PREVIEW] Verification code for ${to}: ${otp}`);
+    return { success: true, simulated: true, logId: logEntry.id };
   }
 
   const html = createEmailTemplate({
