@@ -1,4 +1,9 @@
 require('dotenv').config();
+const dns = require('dns');
+
+// Fix Windows/local router DNS refusing SRV record lookups for MongoDB Atlas
+dns.setServers(['8.8.8.8', '1.1.1.1']);
+
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
@@ -68,7 +73,7 @@ async function startServer() {
   try {
     console.log('Connecting to MongoDB Atlas at navjot.4m1pws3.mongodb.net...');
     await mongoose.connect(MONGODB_URI, {
-      serverSelectionTimeoutMS: 10000,
+      serverSelectionTimeoutMS: 30000,
     });
     console.log(`✅ MongoDB Atlas Connected! Active DB: ${mongoose.connection.name}`);
 
