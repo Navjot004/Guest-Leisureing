@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 
 const guestRequestSchema = new mongoose.Schema({
   user: {
@@ -30,6 +31,20 @@ const guestRequestSchema = new mongoose.Schema({
   institution: {
     type: String,
     trim: true,
+    default: '',
+  },
+  hostDepartment: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  hostFacultyRef: {
+    type: String,
+    trim: true,
+    default: '',
+  },
+  visitDate: {
+    type: String,
     default: '',
   },
   purposeOfVisit: {
@@ -81,26 +96,50 @@ const guestRequestSchema = new mongoose.Schema({
   },
 
   // 2. Food & Dining Requirement
-  food: {
-    selected: { type: Boolean, default: false },
-    dietaryPreference: {
-      type: String,
-      enum: ['Vegetarian', 'Non-Vegetarian', 'Jain', 'Vegan', 'Other'],
-      default: 'Vegetarian',
-    },
-    mealsRequired: {
-      type: [String],
-      default: [],
-    },
-    specialDietaryNotes: { type: String, default: '' },
-    cateringStatus: {
-      type: String,
-      enum: ['pending', 'arranged', 'completed', 'cancelled'],
-      default: 'pending',
-    },
-    assignedBy: { type: String, default: '' },
-    adminNotes: { type: String, default: '' },
+ food: {
+  selected: {
+    type: Boolean,
+    default: false,
   },
+
+  dietaryPreference: {
+    type: String,
+    enum: [
+      'Vegetarian (Mess Thali)',
+      'Non-Vegetarian',
+      'Jain Meal (No Onion/Garlic)',
+      'Faculty Special Thali',
+      'Simple Canteen Snacks',
+    ],
+    default: 'Vegetarian (Mess Thali)',
+  },
+
+  mealsRequired: {
+    type: [String],
+    default: [],
+  },
+
+  specialDietaryNotes: {
+    type: String,
+    default: '',
+  },
+
+  cateringStatus: {
+    type: String,
+    enum: ['pending', 'arranged', 'completed', 'cancelled'],
+    default: 'pending',
+  },
+
+  assignedBy: {
+    type: String,
+    default: '',
+  },
+
+  adminNotes: {
+    type: String,
+    default: '',
+  },
+},
 
   // 3. Transport Requirement
   transport: {
@@ -110,6 +149,7 @@ const guestRequestSchema = new mongoose.Schema({
     pickupDateTime: { type: String, default: '' },
     passengers: { type: Number, default: 1 },
     vehiclePreference: { type: String, default: 'Sedan' },
+    specialRequests: { type: String, default: '' },
     allocatedVehicle: { type: String, default: '' },
     allocatedDriver: { type: String, default: '' },
     driverPhone: { type: String, default: '' },
@@ -149,7 +189,8 @@ const guestRequestSchema = new mongoose.Schema({
 
 guestRequestSchema.pre('save', function (next) {
   if (!this.referenceCode) {
-    this.referenceCode = 'CTU-VIS-' + Math.floor(10000 + Math.random() * 90000);
+    const randomSuffix = crypto.randomBytes(4).toString('hex').toUpperCase();
+    this.referenceCode = 'CTU-VIS-' + randomSuffix;
   }
   this.updatedAt = Date.now();
   next();

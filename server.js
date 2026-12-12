@@ -7,36 +7,59 @@ dns.setServers(['8.8.8.8', '1.1.1.1']);
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-const path = require('path');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 
 const authRoutes = require('./routes/authRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const leisureRoutes = require('./routes/leisureRoutes');
 const guestRoutes = require('./routes/guestRoutes');
-
-const app = express();
-const PORT = process.env.PORT || 5000;
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://princevegetasaiyan01234_db_user:navjot1234@navjot.4m1pws3.mongodb.net/guest_leisureing?retryWrites=true&w=majority';
-
-// Middleware (Support large university roster payloads up to 50MB)
-app.use(cors());
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
-
-const fs = require('fs');
-const clientDistPath = path.join(__dirname, 'client', 'dist');
-
-// Serve built React TypeScript Vite app if available, else static public assets
-if (fs.existsSync(clientDistPath)) {
-  app.use(express.static(clientDistPath));
-} else {
-  app.use(express.static(path.join(__dirname, 'public')));
-}
-
 const guestRequestRoutes = require('./routes/guestRequestRoutes');
 const departmentAdminRoutes = require('./routes/departmentAdminRoutes');
 
-// API Routes
+const app = express();
+const PORT = process.env.PORT || 5000;
+const MONGODB_URI = process.env.MONGODB_URI;
+
+if (!MONGODB_URI) {
+  console.error('❌ FATAL: MONGODB_URI is not set in environment or .env file.');
+  process.exit(1);
+}
+
+// 1. Security Headers via Helmet (configured to allow Vite frontend scripts/styles)
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
+  })
+);
+
+// 2. CORS & Body Parsers
+app.use(cors());
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ limit: '15mb', extended: true }));
+
+// 3. Rate Limiting
+const generalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 1000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many requests from this IP, please try again later.' },
+});
+app.use('/api/', generalLimiter);
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 50,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many login/register attempts. Please wait 15 minutes before trying again.' },
+});
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+
+// 4. API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/dept-admin', departmentAdminRoutes);
@@ -55,23 +78,28 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Fallback route for SPA
-app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api')) {
-    return next();
-  }
-  if (fs.existsSync(clientDistPath)) {
-    res.sendFile(path.join(clientDistPath, 'index.html'));
-  } else {
-    res.sendFile(path.join(__dirname, 'public', 'index.html'));
-  }
+// Root backend info endpoint (Frontend runs separately on Vite port 5173)
+app.get('/', (req, res) => {
+  res.json({
+    status: 'online',
+    service: 'Guest Leisureing Backend API',
+    healthEndpoint: '/api/health',
+    frontendUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  });
 });
 
+// 404 handler for unknown routes
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route not found: ${req.method} ${req.originalUrl}`,
+  });
+});
 
 // Database Connection and Server Boot
 async function startServer() {
   try {
-    console.log('Connecting to MongoDB Atlas at navjot.4m1pws3.mongodb.net...');
+    console.log('Connecting to MongoDB Atlas...');
     await mongoose.connect(MONGODB_URI, {
       serverSelectionTimeoutMS: 30000,
     });
@@ -79,13 +107,10 @@ async function startServer() {
 
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`\n======================================================`);
-      console.log(`🏨 Guest Leisureing Luxury Platform is LIVE!`);
-      console.log(`🌐 Server URL:        http://localhost:${PORT}`);
-      console.log(`🔑 Login Page:         http://localhost:${PORT}/login.html`);
-      console.log(`📝 Register Page:      http://localhost:${PORT}/register.html`);
-      console.log(`👑 Super Admin Portal: http://localhost:${PORT}/admin-dashboard.html`);
-      console.log(`   Super Admin ID:     ${process.env.SUPER_ADMIN_ID || '10001'}`);
-      console.log(`   Super Admin Pass:   ${process.env.SUPER_ADMIN_PASSWORD || 'Master@2026'}`);
+      console.log(`🏨 Guest Leisureing Backend API is LIVE!`);
+      console.log(`🌐 Backend API URL:    http://localhost:${PORT}`);
+      console.log(`💻 Frontend Dev URL:   http://localhost:5173`);
+      console.log(`👑 Super Admin Login:  http://localhost:5173/login`);
       console.log(`======================================================\n`);
     });
   } catch (err) {
@@ -93,5 +118,9 @@ async function startServer() {
     process.exit(1);
   }
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled Promise Rejection:', reason);
+});
 
 startServer();

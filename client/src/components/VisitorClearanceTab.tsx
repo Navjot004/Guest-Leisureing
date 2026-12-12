@@ -579,7 +579,7 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
                     {req.food?.selected ? (
                       <div style={{ fontSize: '0.75rem', color: '#334155', lineHeight: 1.45 }}>
                         <div><strong>Meals:</strong> {req.food.mealsRequired?.join(', ') || 'Thali'}</div>
-                        <div><strong>Diet:</strong> {req.food.dietaryPreference || 'Vegetarian'}</div>
+                        <div><strong>Diet:</strong> {req.food.dietaryPreference || 'Vegetarian (Mess Thali)'}</div>
                         <div style={{ marginTop: '4px' }}>
                           <span style={{ color: req.food.cateringStatus === 'arranged' ? '#059669' : '#D97706', fontWeight: 700 }}>
                             {req.food.cateringStatus === 'arranged' ? '✓ Mess Pass Issued' : '⏳ Pending Mess In-Charge'}

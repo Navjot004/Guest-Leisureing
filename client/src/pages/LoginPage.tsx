@@ -75,7 +75,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           <input
             type="text"
             className="text-input mono"
-            placeholder="e.g. CTU-STF-102, 10001, or name@ctu.edu.in"
+            placeholder="e.g. CTU-STF-102 or name@ctu.edu.in"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
             required

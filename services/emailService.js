@@ -55,7 +55,7 @@ function createEmailTemplate({ title, subtitle, preheader, bodyHtml, actionButto
       <div class="header">
         <div style="font-size: 24px; margin-bottom: 6px;">🏛️</div>
         <h1 class="brand-title">CT UNIVERSITY</h1>
-        <div class="brand-sub">Campus Visitor & Hospitality Clearance Portal • Dept of CSE</div>
+        <div class="brand-sub">Campus Visitor & Hospitality Clearance Portal • Ludhiana</div>
       </div>
       
       <div class="content">
@@ -90,11 +90,36 @@ function createEmailTemplate({ title, subtitle, preheader, bodyHtml, actionButto
 }
 
 /**
+ * Resolve an aligned From address so DKIM/SPF matches the configured SMTP account
+ */
+function getFromAddress() {
+  if (process.env.EMAIL_FROM && process.env.EMAIL_FROM.trim()) {
+    return process.env.EMAIL_FROM.trim();
+  }
+  if (process.env.SMTP_USER && process.env.SMTP_USER.includes('@')) {
+    return `"CT University Campus Desk" <${process.env.SMTP_USER.trim()}>`;
+  }
+  return '"CT University Campus Desk" <noreply@ctuniversity.in>';
+}
+
+/**
+ * Convert HTML body into readable plain-text fallback (reduces spam score)
+ */
+function stripHtmlToText(html = '') {
+  return String(html)
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Dispatch mail or log to preview
  */
-async function sendMail({ to, subject, html, logType, referenceCode }) {
-  const from = process.env.EMAIL_FROM || '"CT University Campus Desk" <noreply@ctuniversity.in>';
-  
+async function sendMail({ to, subject, html, text, logType, referenceCode, throwOnError = false }) {
+  const from = getFromAddress();
+  const plainText = text || stripHtmlToText(html);
+
   const logEntry = {
     id: 'MAIL-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900),
     to,
@@ -102,7 +127,7 @@ async function sendMail({ to, subject, html, logType, referenceCode }) {
     logType,
     referenceCode,
     sentAt: new Date().toISOString(),
-    status: 'delivered',
+    status: transporter ? 'delivered' : 'simulated_preview',
   };
 
   emailAuditLogs.unshift(logEntry);
@@ -120,6 +145,7 @@ async function sendMail({ to, subject, html, logType, referenceCode }) {
         from,
         to,
         subject,
+        text: plainText,
         html,
       });
       console.log('✅ Real SMTP Email sent successfully! MessageId:', info.messageId);
@@ -128,6 +154,9 @@ async function sendMail({ to, subject, html, logType, referenceCode }) {
       console.error('❌ SMTP delivery failed:', err.message);
       logEntry.status = 'failed_smtp';
       logEntry.error = err.message;
+      if (throwOnError) {
+        throw err;
+      }
       return { success: false, error: err.message };
     }
   }
@@ -284,7 +313,33 @@ async function sendFacilityUpdateEmail(request, facilityType, details = {}) {
   let bodyHtml = '';
   let subject = '';
 
-  if (facilityType === 'accommodation') {
+  const status =
+    facilityType === 'food'
+      ? request.food?.cateringStatus
+      : facilityType === 'transport'
+        ? request.transport?.status
+        : request.accommodation?.status;
+  const facilityName =
+    facilityType === 'food'
+      ? 'Catering'
+      : facilityType === 'transport'
+        ? 'Transport'
+        : 'Accommodation';
+
+  if (status === 'cancelled' || status === 'completed') {
+    const completed = status === 'completed';
+    title = completed ? `${facilityName} Service Completed` : `${facilityName} Request Cancelled`;
+    subtitle = completed
+      ? `Dear ${request.guestName}, your ${facilityName.toLowerCase()} service has been marked complete.`
+      : `Dear ${request.guestName}, your ${facilityName.toLowerCase()} request was not approved.`;
+    subject = `[CT University] ${facilityName} ${completed ? 'Completed' : 'Request Update'} (Ref #${request.referenceCode})`;
+    bodyHtml = `
+      <p style="font-size: 14px; color: #475569;">
+        Your ${facilityName.toLowerCase()} request status is now
+        <strong>${completed ? 'completed' : 'cancelled'}</strong>.
+      </p>
+    `;
+  } else if (facilityType === 'accommodation') {
     title = 'Hostel Room Allotted! 🏠';
     subtitle = `Dear ${request.guestName}, your on-campus transit accommodation has been confirmed by the Hostel Warden.`;
     subject = `[CT University] Room Allotted: ${details.roomNumber || request.accommodation?.allocatedRoom} (Ref #${request.referenceCode})`;
@@ -328,7 +383,7 @@ async function sendFacilityUpdateEmail(request, facilityType, details = {}) {
         <div style="font-size: 18px; font-weight: 800; color: #1E3A8A; margin: 4px 0;">
           ${request.food?.mealsRequired?.join(', ') || 'Hostel Mess Thali'}
         </div>
-        <div style="font-size: 12px; color: #2563EB;">Dietary Preference: ${request.food?.dietaryPreference || 'Vegetarian'}</div>
+        <div style="font-size: 12px; color: #2563EB;">Dietary Preference: ${request.food?.dietaryPreference || 'Vegetarian (Mess Thali)'}</div>
       </div>
 
       <p style="font-size: 13px; color: #475569;">
@@ -444,6 +499,57 @@ async function sendStaffProvisionedEmail({ staffName, staffEmail, staffId, depar
   });
 }
 
+
+async function sendOTPEmail({ to, otp }) {
+  if (!transporter && process.env.NODE_ENV === 'production') {
+    throw new Error('SMTP is not configured. Configure SMTP before enabling guest registration.');
+  }
+
+  const html = createEmailTemplate({
+    title: 'Verify Your Email Address',
+    subtitle: 'Welcome to CT University Campus Visitor Portal.',
+    bodyHtml: `
+      <p>Your email verification OTP is:</p>
+
+      <div style="
+        background: #EFF6FF;
+        border: 1px solid #BFDBFE;
+        padding: 20px;
+        text-align: center;
+        border-radius: 8px;
+        margin: 20px 0;
+      ">
+        <strong style="
+          font-size: 32px;
+          letter-spacing: 10px;
+          color: #1E3A8A;
+        ">${otp}</strong>
+      </div>
+
+      <p>This OTP is valid for <strong>5 minutes</strong>.</p>
+      <p>Do not share this code with anyone.</p>
+
+      <p>If you did not request this verification, please ignore this email.</p>
+    `,
+  });
+
+  const text = `CT University Campus Visitor Portal\n\nYour email verification OTP is: ${otp}\nThis OTP is valid for 5 minutes. Do not share this code with anyone.\nIf you did not request this verification, please ignore this email.`;
+
+  if (!transporter) {
+    console.info(`[OTP PREVIEW] Verification code for ${to}: ${otp}`);
+  }
+
+  return sendMail({
+    to,
+    subject: '[CT University] Your Email Verification OTP',
+    html,
+    text,
+    logType: 'OTP_VERIFICATION',
+    throwOnError: true,
+  });
+}
+
+
 function getRecentEmailLogs() {
   return emailAuditLogs;
 }
@@ -453,5 +559,6 @@ module.exports = {
   sendClearanceDecisionEmail,
   sendFacilityUpdateEmail,
   sendStaffProvisionedEmail,
+  sendOTPEmail,
   getRecentEmailLogs,
 };

@@ -33,7 +33,7 @@ export interface DepartmentGuestRequest {
   };
   food?: {
     selected: boolean;
-    dietaryPreference?: 'Vegetarian' | 'Non-Vegetarian' | 'Jain' | 'Vegan' | 'Other';
+    dietaryPreference?: 'Vegetarian (Mess Thali)' | 'Non-Vegetarian' | 'Jain Meal (No Onion/Garlic)' | 'Faculty Special Thali' | 'Simple Canteen Snacks';
     mealsRequired?: string[];
     specialDietaryNotes?: string;
     cateringStatus?: 'pending' | 'arranged' | 'completed' | 'cancelled';
@@ -108,23 +108,23 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
     accommodationNeeded: true,
     checkInDate: '',
     checkOutDate: '',
-    roomType: 'Deluxe Room',
+    roomType: 'Faculty Transit Room',
     guestsCount: 1,
     specialAccommodationRequests: '',
     // Food Selection
     foodNeeded: true,
-    dietaryPreference: 'Vegetarian' as 'Vegetarian' | 'Non-Vegetarian' | 'Jain' | 'Vegan' | 'Other',
+    dietaryPreference: 'Vegetarian (Mess Thali)',
     mealsBreakfast: true,
     mealsLunch: true,
     mealsDinner: true,
     specialDietaryNotes: '',
     // Transport Selection
     transportNeeded: true,
-    pickupLocation: 'IGI Airport Terminal 3',
-    dropLocation: 'University Guest House',
+    pickupLocation: 'University Main Security Gate',
+    dropLocation: 'Hostel / Transit Quarters',
     pickupDateTime: '',
     passengers: 1,
-    vehiclePreference: 'Sedan',
+    vehiclePreference: 'Campus Shuttle',
   });
 
   // Modal: Department Admin Resource Allocation
@@ -243,21 +243,21 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
           accommodationNeeded: true,
           checkInDate: '',
           checkOutDate: '',
-          roomType: 'Deluxe Room',
+          roomType: 'Faculty Transit Room',
           guestsCount: 1,
           specialAccommodationRequests: '',
           foodNeeded: true,
-          dietaryPreference: 'Vegetarian',
+          dietaryPreference: 'Vegetarian (Mess Thali)',
           mealsBreakfast: true,
           mealsLunch: true,
           mealsDinner: true,
           specialDietaryNotes: '',
           transportNeeded: true,
-          pickupLocation: 'IGI Airport Terminal 3',
-          dropLocation: 'University Guest House',
+          pickupLocation: 'University Main Security Gate',
+          dropLocation: 'Hostel / Transit Quarters',
           pickupDateTime: '',
           passengers: 1,
-          vehiclePreference: 'Sedan',
+          vehiclePreference: 'Campus Shuttle',
         });
         // Reload real data
         loadRequests();
@@ -867,7 +867,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                       </td>
                       <td>
                         <span className="label-ui" style={{ fontSize: '0.75rem' }}>
-                          {r.food?.dietaryPreference || 'Vegetarian'}
+                          {r.food?.dietaryPreference || 'Vegetarian (Mess Thali)'}
                         </span>
                       </td>
                       <td>
@@ -1056,9 +1056,9 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                             value={formData.roomType}
                             onChange={(e) => setFormData({ ...formData, roomType: e.target.value })}
                           >
-                            <option value="Executive Suite">Executive Suite</option>
-                            <option value="Deluxe Room">Deluxe Room</option>
-                            <option value="Standard Room">Standard Room</option>
+                            <option value="Faculty Transit Room">Faculty Transit Room</option>
+                            <option value="Hostel Guest Room">Hostel Guest Room</option>
+                            <option value="Common Dormitory Bed">Common Dormitory Bed</option>
                           </select>
                         </div>
                         <div>
@@ -1108,11 +1108,11 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                             value={formData.dietaryPreference}
                             onChange={(e) => setFormData({ ...formData, dietaryPreference: e.target.value as any })}
                           >
-                            <option value="Vegetarian">Vegetarian</option>
+                            <option value="Vegetarian (Mess Thali)">Vegetarian (Mess Thali)</option>
                             <option value="Non-Vegetarian">Non-Vegetarian</option>
-                            <option value="Jain">Jain (No Root Veg)</option>
-                            <option value="Vegan">Vegan</option>
-                            <option value="Other">Other</option>
+                            <option value="Jain Meal (No Onion/Garlic)">Jain Meal (No Onion/Garlic)</option>
+                            <option value="Faculty Special Thali">Faculty Special Thali</option>
+                            <option value="Simple Canteen Snacks">Simple Canteen Snacks</option>
                           </select>
                         </div>
                         <div>
@@ -1212,6 +1212,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                             value={formData.vehiclePreference}
                             onChange={(e) => setFormData({ ...formData, vehiclePreference: e.target.value })}
                           >
+                            <option value="Campus Shuttle">Campus Shuttle</option>
                             <option value="Sedan">Sedan</option>
                             <option value="SUV">SUV (Innova)</option>
                             <option value="EV Van">EV Van</option>

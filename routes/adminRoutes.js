@@ -8,7 +8,7 @@ const LeisureService = require('../models/LeisureService');
 const Booking = require('../models/Booking');
 const GuestRequest = require('../models/GuestRequest');
 const emailService = require('../services/emailService');
-const { verifySuperAdmin } = require('../middleware/auth');
+const { verifySuperAdmin, escapeRegex } = require('../middleware/auth');
 
 // All routes in this router require Super Admin credentials
 router.use(verifySuperAdmin);
@@ -120,7 +120,7 @@ router.get('/stats', async (req, res) => {
       status: dbStates[dbState] || 'Unknown',
       readyState: dbState,
       database: mongoose.connection.name || 'guest_leisureing',
-      host: mongoose.connection.host || 'navjot.4m1pws3.mongodb.net',
+      host: mongoose.connection.host || 'configured-cluster',
       uptime: process.uptime(),
     };
 
@@ -162,10 +162,11 @@ router.get('/users', async (req, res) => {
     let query = {};
 
     if (search) {
+      const q = escapeRegex(search.trim());
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
+        { name: { $regex: q, $options: 'i' } },
+        { email: { $regex: q, $options: 'i' } },
+        { phone: { $regex: q, $options: 'i' } },
       ];
     }
 
@@ -311,12 +312,17 @@ router.put('/users/:id', async (req, res) => {
     if (role && ['guest', 'vip', 'staff', 'dept_admin'].includes(role)) {
       user.role = role;
       user.isDeptAdmin = role === 'dept_admin';
+      if (role !== 'dept_admin') {
+        user.adminDepartment = '';
+      }
     }
     if (isDeptAdmin !== undefined) {
       user.isDeptAdmin = !!isDeptAdmin;
       if (user.isDeptAdmin) user.role = 'dept_admin';
     }
-    if (adminDepartment !== undefined) user.adminDepartment = adminDepartment.trim();
+    if (adminDepartment !== undefined && user.role === 'dept_admin') {
+      user.adminDepartment = adminDepartment.trim();
+    }
     if (status && ['active', 'suspended'].includes(status)) user.status = status;
     if (staffId !== undefined) user.staffId = staffId.trim();
     if (department !== undefined) user.department = department.trim();
@@ -362,22 +368,24 @@ router.get('/staff', async (req, res) => {
     }
 
     if (department && department !== 'all') {
+      const deptPattern = escapeRegex(department.trim());
       query.$or = [
-        { department: { $regex: department, $options: 'i' } },
-        { adminDepartment: { $regex: department, $options: 'i' } },
+        { department: { $regex: deptPattern, $options: 'i' } },
+        { adminDepartment: { $regex: deptPattern, $options: 'i' } },
       ];
     }
 
     if (search) {
+      const q = escapeRegex(search.trim());
       query.$and = [
         {
           $or: [
-            { name: { $regex: search, $options: 'i' } },
-            { email: { $regex: search, $options: 'i' } },
-            { staffId: { $regex: search, $options: 'i' } },
-            { department: { $regex: search, $options: 'i' } },
-            { designation: { $regex: search, $options: 'i' } },
-            { adminDepartment: { $regex: search, $options: 'i' } },
+            { name: { $regex: q, $options: 'i' } },
+            { email: { $regex: q, $options: 'i' } },
+            { staffId: { $regex: q, $options: 'i' } },
+            { department: { $regex: q, $options: 'i' } },
+            { designation: { $regex: q, $options: 'i' } },
+            { adminDepartment: { $regex: q, $options: 'i' } },
           ],
         },
       ];
@@ -582,13 +590,14 @@ router.get('/verified-staff', async (req, res) => {
     }
 
     if (search) {
+      const q = escapeRegex(search.trim());
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { staffId: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { department: { $regex: search, $options: 'i' } },
-        { designation: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
+        { name: { $regex: q, $options: 'i' } },
+        { staffId: { $regex: q, $options: 'i' } },
+        { email: { $regex: q, $options: 'i' } },
+        { department: { $regex: q, $options: 'i' } },
+        { designation: { $regex: q, $options: 'i' } },
+        { phone: { $regex: q, $options: 'i' } },
       ];
     }
 
@@ -1121,8 +1130,13 @@ router.delete('/verified-staff', async (req, res) => {
 // @desc    Retrieve real guest service requests from MongoDB (supports department filtering)
 router.get('/departments/requests', async (req, res) => {
   try {
-    const { department, search, status } = req.query;
+    const { department, search, status, clearance } = req.query;
     let filter = {};
+
+    // Respect Dean / Super Admin clearance gatekeeper by default
+    if (clearance !== 'all') {
+      filter.clearanceStatus = clearance || 'approved';
+    }
 
     if (department === 'transport') {
       filter['transport.selected'] = true;
@@ -1142,7 +1156,7 @@ router.get('/departments/requests', async (req, res) => {
     }
 
     if (search && search.trim()) {
-      const q = search.trim();
+      const q = escapeRegex(search.trim());
       filter.$or = [
         { guestName: { $regex: q, $options: 'i' } },
         { guestEmail: { $regex: q, $options: 'i' } },
@@ -1165,6 +1179,29 @@ router.get('/departments/requests', async (req, res) => {
   }
 });
 
+// @route   DELETE /api/admin/departments/requests/:id
+// @desc    Delete a guest service request
+router.delete('/departments/requests/:id', async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid guest request ID.' });
+    }
+
+    const request = await GuestRequest.findByIdAndDelete(req.params.id);
+    if (!request) {
+      return res.status(404).json({ success: false, message: 'Guest request not found.' });
+    }
+
+    return res.json({
+      success: true,
+      message: `Guest request ${request.referenceCode} deleted successfully.`,
+    });
+  } catch (error) {
+    console.error('Error deleting guest request:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 // @route   POST /api/admin/departments/requests
 // @desc    Create a new guest hospitality request with selections for accommodation, food, and transport
 router.post('/departments/requests', async (req, res) => {
@@ -1175,6 +1212,9 @@ router.post('/departments/requests', async (req, res) => {
       guestPhone,
       designation,
       institution,
+      hostDepartment,
+      hostFacultyRef,
+      visitDate,
       purposeOfVisit,
       accommodation,
       food,
@@ -1194,12 +1234,18 @@ router.post('/departments/requests', async (req, res) => {
       guestPhone: (guestPhone || '').trim(),
       designation: (designation || '').trim(),
       institution: (institution || '').trim(),
+      hostDepartment: (hostDepartment || '').trim(),
+      hostFacultyRef: (hostFacultyRef || '').trim(),
+      visitDate: (visitDate || '').trim(),
       purposeOfVisit: (purposeOfVisit || '').trim(),
+      clearanceStatus: 'approved',
+      clearedBy: req.user?.name || 'Super Administrator (Dean Office)',
+      clearedAt: new Date(),
       accommodation: {
         selected: Boolean(accommodation?.selected),
         checkInDate: accommodation?.checkInDate || '',
         checkOutDate: accommodation?.checkOutDate || '',
-        roomType: accommodation?.roomType || 'Standard Room',
+        roomType: accommodation?.roomType || 'Faculty Transit Room',
         guestsCount: Number(accommodation?.guestsCount) || 1,
         specialRequests: accommodation?.specialRequests || '',
         allocatedRoom: accommodation?.allocatedRoom || '',
@@ -1207,7 +1253,7 @@ router.post('/departments/requests', async (req, res) => {
       },
       food: {
         selected: Boolean(food?.selected),
-        dietaryPreference: food?.dietaryPreference || 'Vegetarian',
+        dietaryPreference: food?.dietaryPreference || 'Vegetarian (Mess Thali)',
         mealsRequired: Array.isArray(food?.mealsRequired) ? food.mealsRequired : [],
         specialDietaryNotes: food?.specialDietaryNotes || '',
         cateringStatus: food?.cateringStatus || 'pending',
@@ -1218,7 +1264,8 @@ router.post('/departments/requests', async (req, res) => {
         dropLocation: transport?.dropLocation || '',
         pickupDateTime: transport?.pickupDateTime || '',
         passengers: Number(transport?.passengers) || 1,
-        vehiclePreference: transport?.vehiclePreference || 'Sedan',
+        vehiclePreference: transport?.vehiclePreference || 'Campus Shuttle',
+        specialRequests: (transport?.specialRequests || '').trim(),
         allocatedVehicle: transport?.allocatedVehicle || '',
         allocatedDriver: transport?.allocatedDriver || '',
         driverPhone: transport?.driverPhone || '',
@@ -1298,9 +1345,38 @@ router.put('/departments/requests/:id/assign', async (req, res) => {
 
     await request.save();
 
+    // Send facility update email when an active allotment/schedule is saved
+    const activeStatus =
+      department === 'accommodation'
+        ? request.accommodation?.status
+        : department === 'food'
+          ? request.food?.cateringStatus
+          : department === 'transport'
+            ? request.transport?.status
+            : '';
+    const shouldNotify =
+      ['accommodation', 'food', 'transport'].includes(department) &&
+      ['allocated', 'arranged', 'assigned', 'in_transit'].includes(activeStatus);
+
+    if (shouldNotify) {
+      emailService
+        .sendFacilityUpdateEmail(request, department, {
+          roomNumber: request.accommodation?.allocatedRoom,
+          assignedBy: req.user?.name || 'Super Admin',
+          vehicle: request.transport?.allocatedVehicle,
+          driver: request.transport?.allocatedDriver,
+          driverPhone: request.transport?.driverPhone,
+        })
+        .catch((err) => {
+          console.error('Admin department email notification warning:', err.message);
+        });
+    }
+
     return res.json({
       success: true,
-      message: `Updated ${department} assignment for ${request.guestName}.`,
+      message: shouldNotify
+        ? `Updated ${department} assignment for ${request.guestName}. Email notification sent.`
+        : `Updated ${department} assignment for ${request.guestName}.`,
       request,
     });
   } catch (error) {
@@ -1343,7 +1419,7 @@ router.get('/clearance/requests', async (req, res) => {
     }
 
     if (search && search.trim()) {
-      const q = search.trim();
+      const q = escapeRegex(search.trim());
       filter.$or = [
         { guestName: { $regex: q, $options: 'i' } },
         { guestEmail: { $regex: q, $options: 'i' } },
