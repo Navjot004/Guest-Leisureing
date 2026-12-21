@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import type { GuestRequestItem } from '../types';
 import {
   SearchIcon,
@@ -10,6 +11,8 @@ import {
   UtensilsIcon,
   CarIcon,
 } from './Icons';
+import { IdProofViewerModal } from './IdProofViewerModal';
+import { buildGuestWhatsAppShareUrl } from '../utils/whatsappHelper';
 
 interface VisitorClearanceTabProps {
   token: string | null;
@@ -23,6 +26,18 @@ interface EmailAuditItem {
   referenceCode?: string;
   sentAt: string;
   status: string;
+}
+
+interface WhatsAppAuditItem {
+  id: string;
+  to: string;
+  logType: string;
+  referenceCode?: string;
+  messagePreview: string;
+  sentAt: string;
+  provider?: string;
+  status: string;
+  error?: string;
 }
 
 export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token }) => {
@@ -46,11 +61,14 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
   const [rejectReason, setRejectReason] = useState('');
   const [approvalNotes, setApprovalNotes] = useState('');
 
-  // Email Audit Log Modal
+  // Email & WhatsApp Audit Log Modal
   const [showEmailLogs, setShowEmailLogs] = useState(false);
+  const [logChannel, setLogChannel] = useState<'email' | 'whatsapp'>('email');
   const [emailLogs, setEmailLogs] = useState<EmailAuditItem[]>([]);
+  const [whatsappLogs, setWhatsappLogs] = useState<WhatsAppAuditItem[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [viewingIdReq, setViewingIdReq] = useState<GuestRequestItem | null>(null);
 
   useEffect(() => {
     if (token) {
@@ -108,7 +126,7 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
       const data = await res.json();
       if (data.success) {
         setFeedback({
-          text: `✓ Approved #${item.referenceCode} for "${item.guestName}". Official gate reference issued & email notification dispatched!`,
+          text: `✓ Approved #${item.referenceCode} for "${item.guestName}". Gate QR pass issued & Email + WhatsApp alerts dispatched!`,
           type: 'success',
         });
         setApprovalNotes('');
@@ -144,7 +162,7 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
       const data = await res.json();
       if (data.success) {
         setFeedback({
-          text: `Request #${rejectingItem.referenceCode} rejected. Notification email sent to ${rejectingItem.guestEmail}.`,
+          text: `Request #${rejectingItem.referenceCode} rejected. Email & WhatsApp notifications dispatched for ${rejectingItem.guestEmail}.`,
           type: 'success',
         });
         setRejectingItem(null);
@@ -164,15 +182,23 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
     try {
       setLoadingLogs(true);
       setShowEmailLogs(true);
-      const res = await fetch('/api/admin/email-logs', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (data.success && Array.isArray(data.logs)) {
-        setEmailLogs(data.logs);
+      const [emailRes, waRes] = await Promise.all([
+        fetch('/api/admin/email-logs', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        fetch('/api/admin/whatsapp-logs', {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      ]);
+      const [emailData, waData] = await Promise.all([emailRes.json(), waRes.json()]);
+      if (emailData.success && Array.isArray(emailData.logs)) {
+        setEmailLogs(emailData.logs);
+      }
+      if (waData.success && Array.isArray(waData.logs)) {
+        setWhatsappLogs(waData.logs);
       }
     } catch (err: any) {
-      console.error('Failed to load email logs:', err);
+      console.error('Failed to load notification logs:', err);
     } finally {
       setLoadingLogs(false);
     }
@@ -359,9 +385,9 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
             type="button"
             className="btn btn-sm btn-secondary"
             onClick={loadEmailAuditLogs}
-            title="Inspect all live dispatched system emails and delivery states"
+            title="Inspect all live dispatched Email & WhatsApp notifications"
           >
-            <span>📧 Live Email Log</span>
+            <span>📧💬 Notification Logs</span>
           </button>
 
           <button
@@ -470,9 +496,31 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
                       </span>
                     </div>
 
-                    <div style={{ fontSize: '0.8125rem', color: '#475569', marginTop: '4px' }}>
-                      <strong>{req.institution || 'External Visitor'}</strong> • ✉️ {req.guestEmail}
-                      {req.guestPhone && ` • 📞 ${req.guestPhone}`}
+                    <div style={{ fontSize: '0.8125rem', color: '#475569', marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                      <span>
+                        <strong>{req.institution || 'External Visitor'}</strong>
+                        {req.hostDepartment ? ` • Host: ${req.hostDepartment}` : ''}
+                        {' '}• ✉️ {req.guestEmail}
+                        {req.guestPhone && ` • 📞 ${req.guestPhone}`}
+                      </span>
+                      {req.idProof?.uploaded ? (
+                        <span style={{ background: '#DCFCE7', color: '#166534', fontSize: '0.6875rem', fontWeight: 700, padding: '1px 7px', borderRadius: '4px' }}>
+                          🪪 ID: {req.idProof.idType || 'Uploaded'}
+                        </span>
+                      ) : (
+                        <span style={{ background: '#F1F5F9', color: '#64748B', fontSize: '0.6875rem', fontWeight: 600, padding: '1px 7px', borderRadius: '4px' }}>
+                          🪪 No ID Uploaded
+                        </span>
+                      )}
+                      {req.gateCheckIn?.checkedOut ? (
+                        <span style={{ background: '#E0E7FF', color: '#3730A3', fontSize: '0.6875rem', fontWeight: 700, padding: '1px 7px', borderRadius: '4px' }}>
+                          Gate: Checked Out
+                        </span>
+                      ) : req.gateCheckIn?.checkedIn ? (
+                        <span style={{ background: '#DCFCE7', color: '#166534', fontSize: '0.6875rem', fontWeight: 700, padding: '1px 7px', borderRadius: '4px' }}>
+                          Gate: Checked In
+                        </span>
+                      ) : null}
                     </div>
                   </div>
 
@@ -550,7 +598,10 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
                     </div>
                     {req.accommodation?.selected ? (
                       <div style={{ fontSize: '0.75rem', color: '#334155', lineHeight: 1.45 }}>
-                        <div><strong>Type:</strong> {req.accommodation.roomType || 'Standard'} ({req.accommodation.guestsCount || 1} guest)</div>
+                        <div>
+                          <strong>Type:</strong> {req.accommodation.roomType || 'Standard'} ({req.accommodation.guestsCount || 1} guest
+                          {req.accommodation.gender ? ` • ${req.accommodation.gender}` : ''})
+                        </div>
                         <div><strong>Dates:</strong> {req.accommodation.checkInDate} to {req.accommodation.checkOutDate}</div>
                         <div style={{ marginTop: '4px' }}>
                           <span style={{ color: req.accommodation.allocatedRoom ? '#059669' : '#D97706', fontWeight: 700 }}>
@@ -578,8 +629,7 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
                     </div>
                     {req.food?.selected ? (
                       <div style={{ fontSize: '0.75rem', color: '#334155', lineHeight: 1.45 }}>
-                        <div><strong>Meals:</strong> {req.food.mealsRequired?.join(', ') || 'Thali'}</div>
-                        <div><strong>Diet:</strong> {req.food.dietaryPreference || 'Vegetarian (Mess Thali)'}</div>
+                        <div><strong>Meals:</strong> {req.food.mealsRequired?.join(', ') || 'Mess Meals'}</div>
                         <div style={{ marginTop: '4px' }}>
                           <span style={{ color: req.food.cateringStatus === 'arranged' ? '#059669' : '#D97706', fontWeight: 700 }}>
                             {req.food.cateringStatus === 'arranged' ? '✓ Mess Pass Issued' : '⏳ Pending Mess In-Charge'}
@@ -594,8 +644,8 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
                   {/* Campus Shuttle */}
                   <div
                     style={{
-                      border: req.transport?.selected ? '1px solid #BAE6FD' : '1px dashed #CBD5E1',
-                      background: req.transport?.selected ? '#F0F9FF' : '#F8FAFC',
+                      border: req.transport?.selected || req.transport?.departure?.selected ? '1px solid #BAE6FD' : '1px dashed #CBD5E1',
+                      background: req.transport?.selected || req.transport?.departure?.selected ? '#F0F9FF' : '#F8FAFC',
                       borderRadius: '6px',
                       padding: '10px 12px',
                     }}
@@ -604,15 +654,42 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
                       <CarIcon size={14} color="#0284C7" />
                       <strong style={{ fontSize: '0.8125rem', color: '#0284C7' }}>Campus Transit</strong>
                     </div>
-                    {req.transport?.selected ? (
+                    {req.transport?.selected || req.transport?.departure?.selected ? (
                       <div style={{ fontSize: '0.75rem', color: '#334155', lineHeight: 1.45 }}>
-                        <div><strong>Pickup:</strong> {req.transport.pickupLocation || 'Main Gate'}</div>
-                        <div><strong>Arrival:</strong> {req.transport.pickupDateTime || 'Scheduled'}</div>
-                        <div style={{ marginTop: '4px' }}>
-                          <span style={{ color: req.transport.allocatedDriver ? '#059669' : '#D97706', fontWeight: 700 }}>
-                            {req.transport.allocatedDriver ? `Driver: ${req.transport.allocatedDriver}` : '⏳ Pending Fleet Allocation'}
-                          </span>
-                        </div>
+                        {req.transport?.selected && (
+                          <div style={{ marginBottom: req.transport?.departure?.selected ? '6px' : 0 }}>
+                            <div style={{ fontWeight: 700, color: '#0369A1' }}>Arrival</div>
+                            {req.transport.modeOfTransport && (
+                              <div><strong>Mode:</strong> {req.transport.modeOfTransport}</div>
+                            )}
+                            <div><strong>Pickup:</strong> {req.transport.pickupLocation || 'Main Gate'} ({req.transport.pickupDateTime || 'Scheduled'})</div>
+                            <div>
+                              <span style={{ color: req.transport.allocatedDriver ? '#059669' : '#D97706', fontWeight: 700 }}>
+                                {req.transport.allocatedDriver
+                                  ? `Driver: ${req.transport.allocatedDriver}${req.transport.driverPhone ? ` (${req.transport.driverPhone})` : ''}`
+                                  : '⏳ Pending Fleet Allocation'}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                        {req.transport?.departure?.selected && (
+                          <div style={{ paddingTop: req.transport?.selected ? '6px' : 0, borderTop: req.transport?.selected ? '1px dashed #BAE6FD' : 'none' }}>
+                            <div style={{ fontWeight: 700, color: '#0369A1' }}>Departure</div>
+                            {req.transport.departure.modeOfTransport && (
+                              <div><strong>Mode:</strong> {req.transport.departure.modeOfTransport}</div>
+                            )}
+                            <div>
+                              <strong>Drop:</strong> {req.transport.departure.dropLocation || 'TBD'} ({req.transport.departure.departureDateTime || 'Scheduled'})
+                            </div>
+                            <div>
+                              <span style={{ color: req.transport.departure.allocatedDriver ? '#059669' : '#D97706', fontWeight: 700 }}>
+                                {req.transport.departure.allocatedDriver
+                                  ? `Driver: ${req.transport.departure.allocatedDriver}${req.transport.departure.driverPhone ? ` (${req.transport.departure.driverPhone})` : ''}`
+                                  : '⏳ Pending Departure Driver'}
+                              </span>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div style={{ fontSize: '0.75rem', color: '#94A3B8' }}>Own conveyance</div>
@@ -657,7 +734,38 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
                     {isRejected && '✕ Denied. Visitor notified by email.'}
                   </div>
 
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    {req.idProof?.uploaded && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        onClick={() => setViewingIdReq(req)}
+                        title="View uploaded ID proof"
+                      >
+                        🪪 View ID
+                      </button>
+                    )}
+
+                    <Link
+                      to={`/gate-verify?ref=${encodeURIComponent(req.referenceCode)}${req.gateCheckIn?.token ? `&token=${encodeURIComponent(req.gateCheckIn.token)}` : ''}`}
+                      className="btn btn-sm btn-secondary"
+                      style={{ textDecoration: 'none' }}
+                      title="Open Gate QR Pass verification"
+                    >
+                      📱 QR Pass
+                    </Link>
+
+                    <a
+                      href={buildGuestWhatsAppShareUrl(req)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-sm btn-secondary"
+                      style={{ textDecoration: 'none', color: '#15803D', borderColor: '#86EFAC' }}
+                      title="Share complete pass details via WhatsApp"
+                    >
+                      💬 WhatsApp
+                    </a>
+
                     {isPending ? (
                       <>
                         <button
@@ -725,7 +833,7 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
             </div>
 
             <p style={{ fontSize: '0.875rem', color: '#475569', marginBottom: '1rem' }}>
-              Are you sure you want to deny visit clearance for <strong>{rejectingItem.guestName}</strong> (#{rejectingItem.referenceCode})? An official rejection notification email will be dispatched.
+              Are you sure you want to deny visit clearance for <strong>{rejectingItem.guestName}</strong> (#{rejectingItem.referenceCode})? Official rejection Email & WhatsApp notifications will be dispatched.
             </p>
 
             <div style={{ marginBottom: '1.25rem' }}>
@@ -757,24 +865,24 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
                 disabled={actionLoadingId === rejectingItem._id}
                 onClick={handleReject}
               >
-                {actionLoadingId === rejectingItem._id ? 'Rejecting...' : 'Confirm Rejection & Send Email'}
+                {actionLoadingId === rejectingItem._id ? 'Rejecting...' : 'Confirm Rejection & Notify'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Email Audit Log Drawer Modal */}
+      {/* Email & WhatsApp Audit Log Drawer Modal */}
       {showEmailLogs && (
         <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '720px', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #E2E8F0', paddingBottom: '0.75rem', marginBottom: '1rem' }}>
+          <div className="modal-content" style={{ maxWidth: '760px', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #E2E8F0', paddingBottom: '0.75rem', marginBottom: '0.75rem' }}>
               <div>
                 <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#1E3A8A', margin: 0 }}>
-                  📧 System Email Dispatch Audit Log
+                  📧💬 Notification Dispatch Audit Log
                 </h3>
                 <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
-                  Real-time log of automated university notifications sent via Nodemailer
+                  Real-time log of automated Email & WhatsApp alerts dispatched to guests and institutional heads
                 </div>
               </div>
               <button
@@ -787,41 +895,107 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
               </button>
             </div>
 
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '0.85rem' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${logChannel === 'email' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setLogChannel('email')}
+              >
+                📧 Email Log ({emailLogs.length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${logChannel === 'whatsapp' ? 'btn-primary' : 'btn-secondary'}`}
+                style={logChannel === 'whatsapp' ? { background: '#15803D', borderColor: '#15803D' } : {}}
+                onClick={() => setLogChannel('whatsapp')}
+              >
+                💬 WhatsApp Log ({whatsappLogs.length})
+              </button>
+            </div>
+
             <div style={{ flex: 1, overflowY: 'auto' }}>
               {loadingLogs ? (
                 <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
-                  Loading email dispatch logs...
+                  Loading notification dispatch logs...
                 </div>
-              ) : emailLogs.length === 0 ? (
+              ) : logChannel === 'email' ? (
+                emailLogs.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
+                    No emails have been dispatched yet in this runtime session.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {emailLogs.map((log) => (
+                      <div
+                        key={log.id}
+                        style={{
+                          background: '#F8FAFC',
+                          border: '1px solid #E2E8F0',
+                          borderRadius: '6px',
+                          padding: '10px 14px',
+                          fontSize: '0.8125rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '8px', flexWrap: 'wrap' }}>
+                          <span
+                            style={{
+                              background: log.logType.includes('APPROVED')
+                                ? '#DCFCE7'
+                                : log.logType.includes('REJECTED')
+                                ? '#FEE2E2'
+                                : '#EFF6FF',
+                              color: log.logType.includes('APPROVED')
+                                ? '#166534'
+                                : log.logType.includes('REJECTED')
+                                ? '#991B1B'
+                                : '#1E3A8A',
+                              fontSize: '0.6875rem',
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                            }}
+                          >
+                            {log.logType}
+                          </span>
+                          <span style={{ fontSize: '0.6875rem', color: '#94A3B8' }}>
+                            {log.status} • {new Date(log.sentAt).toLocaleTimeString()} • {new Date(log.sentAt).toLocaleDateString()}
+                          </span>
+                        </div>
+
+                        <div style={{ fontWeight: 600, color: '#0F172A', marginBottom: '2px' }}>
+                          {log.subject}
+                        </div>
+
+                        <div style={{ fontSize: '0.75rem', color: '#475569', display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                          <span>To: <strong>{log.to}</strong></span>
+                          {log.referenceCode && <span>Ref: <code>{log.referenceCode}</code></span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              ) : whatsappLogs.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '2rem', color: '#64748B' }}>
-                  No emails have been dispatched yet in this runtime session.
+                  No WhatsApp alerts have been dispatched yet in this runtime session.
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {emailLogs.map((log) => (
+                  {whatsappLogs.map((log) => (
                     <div
                       key={log.id}
                       style={{
-                        background: '#F8FAFC',
-                        border: '1px solid #E2E8F0',
+                        background: '#F0FDF4',
+                        border: '1px solid #BBF7D0',
                         borderRadius: '6px',
                         padding: '10px 14px',
                         fontSize: '0.8125rem',
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '8px', flexWrap: 'wrap' }}>
                         <span
                           style={{
-                            background: log.logType.includes('APPROVED')
-                              ? '#DCFCE7'
-                              : log.logType.includes('REJECTED')
-                              ? '#FEE2E2'
-                              : '#EFF6FF',
-                            color: log.logType.includes('APPROVED')
-                              ? '#166534'
-                              : log.logType.includes('REJECTED')
-                              ? '#991B1B'
-                              : '#1E3A8A',
+                            background: '#DCFCE7',
+                            color: '#166534',
                             fontSize: '0.6875rem',
                             fontWeight: 700,
                             padding: '2px 8px',
@@ -830,19 +1004,44 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
                         >
                           {log.logType}
                         </span>
-                        <span style={{ fontSize: '0.6875rem', color: '#94A3B8' }}>
-                          {new Date(log.sentAt).toLocaleTimeString()} • {new Date(log.sentAt).toLocaleDateString()}
+                        <span
+                          style={{
+                            fontSize: '0.6875rem',
+                            color: log.status === 'failed_api' ? '#B91C1C' : '#64748B',
+                            fontWeight: log.status === 'failed_api' ? 700 : 400,
+                          }}
+                        >
+                          {log.provider || 'simulated'} / {log.status} • {new Date(log.sentAt).toLocaleTimeString()} • {new Date(log.sentAt).toLocaleDateString()}
                         </span>
                       </div>
 
-                      <div style={{ fontWeight: 600, color: '#0F172A', marginBottom: '2px' }}>
-                        {log.subject}
-                      </div>
-
-                      <div style={{ fontSize: '0.75rem', color: '#475569', display: 'flex', justifyContent: 'space-between' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#475569', display: 'flex', justifyContent: 'space-between', marginBottom: '6px', gap: '8px', flexWrap: 'wrap' }}>
                         <span>To: <strong>{log.to}</strong></span>
                         {log.referenceCode && <span>Ref: <code>{log.referenceCode}</code></span>}
                       </div>
+
+                      <pre
+                        style={{
+                          margin: 0,
+                          whiteSpace: 'pre-wrap',
+                          fontFamily: 'inherit',
+                          fontSize: '0.72rem',
+                          color: '#334155',
+                          background: '#FFFFFF',
+                          border: '1px solid #DCFCE7',
+                          borderRadius: '4px',
+                          padding: '8px',
+                          maxHeight: '140px',
+                          overflowY: 'auto',
+                        }}
+                      >
+                        {log.messagePreview}
+                      </pre>
+                      {log.error && (
+                        <div style={{ fontSize: '0.7rem', color: '#B91C1C', marginTop: '4px' }}>
+                          Error: {log.error}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -860,6 +1059,16 @@ export const VisitorClearanceTab: React.FC<VisitorClearanceTabProps> = ({ token 
             </div>
           </div>
         </div>
+      )}
+
+      {viewingIdReq && (
+        <IdProofViewerModal
+          requestId={viewingIdReq._id}
+          guestName={viewingIdReq.guestName}
+          idType={viewingIdReq.idProof?.idType}
+          token={token}
+          onClose={() => setViewingIdReq(null)}
+        />
       )}
     </div>
   );

@@ -4652,3 +4652,122 @@ select.text-input {
   }
 }
 
+
+
+/* ==========================================================================
+   FIELD HELP (?) TOOLTIP, ID PROOF UPLOAD CARD & GATE QR PASS
+   ========================================================================== */
+.form-label-with-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.field-help-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.field-help-trigger {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid #94A3B8;
+  background: #F1F5F9;
+  color: #1E3A8A;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.field-help-trigger:hover,
+.field-help-trigger:focus-visible {
+  background: #1E3A8A;
+  border-color: #1E3A8A;
+  color: #FFFFFF;
+  outline: none;
+}
+
+.field-help-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 240px;
+  max-width: 72vw;
+  background: #0F172A;
+  color: #F8FAFC;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.4;
+  text-transform: none;
+  letter-spacing: normal;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.28);
+  z-index: 60;
+  pointer-events: none;
+}
+
+.field-help-popover::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: #0F172A;
+}
+
+.id-proof-upload-card {
+  margin-top: 1.25rem;
+  padding: 1rem 1.15rem;
+  border: 1.5px dashed #93C5FD;
+  border-radius: 8px;
+  background: #F8FAFC;
+}
+
+.qr-pass-box {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  background: #FFFFFF;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.qr-pass-box img {
+  display: block;
+  border-radius: 6px;
+}
+
+.qr-pass-caption {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #1E3A8A;
+  text-transform: uppercase;
+  margin-top: 6px;
+  letter-spacing: 0.03em;
+}
+
+@media print {
+  .portal-topbar,
+  .ctu-tracking-header,
+  .no-print {
+    display: none !important;
+  }
+  #printable-gate-pass {
+    box-shadow: none !important;
+    border: 2px solid #1E3A8A !important;
+  }
+}

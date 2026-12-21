@@ -7,7 +7,10 @@ const VerifiedStaff = require('../models/VerifiedStaff');
 const LeisureService = require('../models/LeisureService');
 const Booking = require('../models/Booking');
 const GuestRequest = require('../models/GuestRequest');
+const NotificationSettings = require('../models/NotificationSettings');
 const emailService = require('../services/emailService');
+const whatsappService = require('../services/whatsappService');
+const notificationOrchestrator = require('../services/notificationOrchestrator');
 const { verifySuperAdmin, escapeRegex } = require('../middleware/auth');
 
 // All routes in this router require Super Admin credentials
@@ -1139,9 +1142,14 @@ router.get('/departments/requests', async (req, res) => {
     }
 
     if (department === 'transport') {
-      filter['transport.selected'] = true;
+      const transportOr = [{ 'transport.selected': true }, { 'transport.departure.selected': true }];
       if (status && status !== 'all') {
-        filter['transport.status'] = status;
+        filter.$or = [
+          { 'transport.selected': true, 'transport.status': status },
+          { 'transport.departure.selected': true, 'transport.departure.status': status },
+        ];
+      } else {
+        filter.$or = transportOr;
       }
     } else if (department === 'accommodation') {
       filter['accommodation.selected'] = true;
@@ -1157,21 +1165,36 @@ router.get('/departments/requests', async (req, res) => {
 
     if (search && search.trim()) {
       const q = escapeRegex(search.trim());
-      filter.$or = [
+      const searchOr = [
         { guestName: { $regex: q, $options: 'i' } },
         { guestEmail: { $regex: q, $options: 'i' } },
         { guestPhone: { $regex: q, $options: 'i' } },
         { institution: { $regex: q, $options: 'i' } },
         { referenceCode: { $regex: q, $options: 'i' } },
       ];
+      if (filter.$or) {
+        const existingOr = filter.$or;
+        delete filter.$or;
+        filter.$and = [{ $or: existingOr }, { $or: searchOr }];
+      } else {
+        filter.$or = searchOr;
+      }
     }
 
     const requests = await GuestRequest.find(filter).sort({ createdAt: -1 });
+    const sanitized = requests.map((r) => {
+      const obj = r.toObject();
+      if (obj.idProof) {
+        obj.idProof.uploaded = Boolean(obj.idProof.fileName);
+        delete obj.idProof.fileName;
+      }
+      return obj;
+    });
 
     return res.json({
       success: true,
-      count: requests.length,
-      requests,
+      count: sanitized.length,
+      requests: sanitized,
     });
   } catch (error) {
     console.error('Error fetching department requests:', error);
@@ -1247,19 +1270,19 @@ router.post('/departments/requests', async (req, res) => {
         checkOutDate: accommodation?.checkOutDate || '',
         roomType: accommodation?.roomType || 'Faculty Transit Room',
         guestsCount: Number(accommodation?.guestsCount) || 1,
+        gender: accommodation?.gender || '',
         specialRequests: accommodation?.specialRequests || '',
         allocatedRoom: accommodation?.allocatedRoom || '',
         status: accommodation?.status || 'pending',
       },
       food: {
         selected: Boolean(food?.selected),
-        dietaryPreference: food?.dietaryPreference || 'Vegetarian (Mess Thali)',
         mealsRequired: Array.isArray(food?.mealsRequired) ? food.mealsRequired : [],
-        specialDietaryNotes: food?.specialDietaryNotes || '',
         cateringStatus: food?.cateringStatus || 'pending',
       },
       transport: {
         selected: Boolean(transport?.selected),
+        modeOfTransport: (transport?.modeOfTransport || '').trim(),
         pickupLocation: transport?.pickupLocation || '',
         dropLocation: transport?.dropLocation || '',
         pickupDateTime: transport?.pickupDateTime || '',
@@ -1270,6 +1293,20 @@ router.post('/departments/requests', async (req, res) => {
         allocatedDriver: transport?.allocatedDriver || '',
         driverPhone: transport?.driverPhone || '',
         status: transport?.status || 'pending',
+        departure: {
+          selected: Boolean(transport?.departure?.selected),
+          modeOfTransport: (transport?.departure?.modeOfTransport || '').trim(),
+          pickupLocation: (transport?.departure?.pickupLocation || 'CT University Campus').trim(),
+          dropLocation: (transport?.departure?.dropLocation || '').trim(),
+          departureDateTime: (transport?.departure?.departureDateTime || '').trim(),
+          passengers: Number(transport?.departure?.passengers) || 1,
+          vehiclePreference: (transport?.departure?.vehiclePreference || 'Campus Shuttle').trim(),
+          specialRequests: (transport?.departure?.specialRequests || '').trim(),
+          allocatedVehicle: transport?.departure?.allocatedVehicle || '',
+          allocatedDriver: transport?.departure?.allocatedDriver || '',
+          driverPhone: transport?.departure?.driverPhone || '',
+          status: transport?.departure?.status || 'pending',
+        },
       },
     });
 
@@ -1297,23 +1334,51 @@ router.put('/departments/requests/:id/assign', async (req, res) => {
       return res.status(404).json({ success: false, message: 'Guest request not found.' });
     }
 
+    let leg = 'arrival';
+    let isDriverChange = false;
+    let previousDriver = null;
+    const adminName = req.user?.name || 'Super Admin';
+
     if (department === 'transport') {
-      if (assignmentData.allocatedVehicle !== undefined) {
-        request.transport.allocatedVehicle = assignmentData.allocatedVehicle;
+      leg = assignmentData.leg === 'departure' ? 'departure' : 'arrival';
+      if (leg === 'departure' && !request.transport.departure) {
+        request.transport.departure = {};
       }
-      if (assignmentData.allocatedDriver !== undefined) {
-        request.transport.allocatedDriver = assignmentData.allocatedDriver;
+      const target = leg === 'departure' ? request.transport.departure : request.transport;
+      const prevVehicle = (target.allocatedVehicle || '').trim();
+      const prevDriver = (target.allocatedDriver || '').trim();
+      const prevPhone = (target.driverPhone || '').trim();
+      const hadPrev = Boolean(prevVehicle || prevDriver || prevPhone);
+
+      const nextVehicle =
+        assignmentData.allocatedVehicle !== undefined ? assignmentData.allocatedVehicle.trim() : prevVehicle;
+      const nextDriver =
+        assignmentData.allocatedDriver !== undefined ? assignmentData.allocatedDriver.trim() : prevDriver;
+      const nextPhone =
+        assignmentData.driverPhone !== undefined ? assignmentData.driverPhone.trim() : prevPhone;
+
+      if (hadPrev && (nextVehicle !== prevVehicle || nextDriver !== prevDriver || nextPhone !== prevPhone)) {
+        isDriverChange = true;
+        previousDriver = { vehicle: prevVehicle, driver: prevDriver, driverPhone: prevPhone };
+        if (!Array.isArray(request.transport.driverHistory)) {
+          request.transport.driverHistory = [];
+        }
+        request.transport.driverHistory.push({
+          leg,
+          vehicle: prevVehicle,
+          driver: prevDriver,
+          driverPhone: prevPhone,
+          changedBy: adminName,
+          changedAt: new Date(),
+        });
       }
-      if (assignmentData.driverPhone !== undefined) {
-        request.transport.driverPhone = assignmentData.driverPhone;
-      }
-      if (assignmentData.status !== undefined) {
-        request.transport.status = assignmentData.status;
-      }
-      if (assignmentData.adminNotes !== undefined) {
-        request.transport.adminNotes = assignmentData.adminNotes;
-      }
-      request.transport.assignedBy = req.user?.name || 'Super Admin';
+
+      if (assignmentData.allocatedVehicle !== undefined) target.allocatedVehicle = nextVehicle;
+      if (assignmentData.allocatedDriver !== undefined) target.allocatedDriver = nextDriver;
+      if (assignmentData.driverPhone !== undefined) target.driverPhone = nextPhone;
+      if (assignmentData.status !== undefined) target.status = assignmentData.status;
+      if (assignmentData.adminNotes !== undefined) target.adminNotes = assignmentData.adminNotes;
+      target.assignedBy = adminName;
     } else if (department === 'accommodation') {
       if (assignmentData.allocatedRoom !== undefined) {
         request.accommodation.allocatedRoom = assignmentData.allocatedRoom;
@@ -1345,38 +1410,43 @@ router.put('/departments/requests/:id/assign', async (req, res) => {
 
     await request.save();
 
-    // Send facility update email when an active allotment/schedule is saved
+    // Send facility update email + WhatsApp when an active allotment/schedule or driver change is saved
     const activeStatus =
       department === 'accommodation'
         ? request.accommodation?.status
         : department === 'food'
           ? request.food?.cateringStatus
           : department === 'transport'
-            ? request.transport?.status
+            ? leg === 'departure'
+              ? request.transport?.departure?.status
+              : request.transport?.status
             : '';
     const shouldNotify =
       ['accommodation', 'food', 'transport'].includes(department) &&
-      ['allocated', 'arranged', 'assigned', 'in_transit'].includes(activeStatus);
+      (isDriverChange || ['allocated', 'arranged', 'assigned', 'in_transit'].includes(activeStatus));
 
     if (shouldNotify) {
-      emailService
-        .sendFacilityUpdateEmail(request, department, {
-          roomNumber: request.accommodation?.allocatedRoom,
-          assignedBy: req.user?.name || 'Super Admin',
-          vehicle: request.transport?.allocatedVehicle,
-          driver: request.transport?.allocatedDriver,
-          driverPhone: request.transport?.driverPhone,
-        })
-        .catch((err) => {
-          console.error('Admin department email notification warning:', err.message);
-        });
+      const targetTransport =
+        leg === 'departure' ? request.transport?.departure || {} : request.transport || {};
+      notificationOrchestrator.notifyFacilityUpdate(request, department, {
+        leg,
+        isDriverChange,
+        previousDriver,
+        roomNumber: request.accommodation?.allocatedRoom,
+        assignedBy: adminName,
+        vehicle: targetTransport.allocatedVehicle,
+        driver: targetTransport.allocatedDriver,
+        driverPhone: targetTransport.driverPhone,
+      });
     }
 
     return res.json({
       success: true,
-      message: shouldNotify
-        ? `Updated ${department} assignment for ${request.guestName}. Email notification sent.`
-        : `Updated ${department} assignment for ${request.guestName}.`,
+      message: isDriverChange
+        ? `Updated ${leg} driver details for ${request.guestName}. Email & WhatsApp sent.`
+        : shouldNotify
+          ? `Updated ${department} assignment for ${request.guestName}. Email & WhatsApp notifications sent.`
+          : `Updated ${department} assignment for ${request.guestName}.`,
       request,
     });
   } catch (error) {
@@ -1431,11 +1501,19 @@ router.get('/clearance/requests', async (req, res) => {
     }
 
     const requests = await GuestRequest.find(filter).sort({ createdAt: -1 });
+    const sanitized = requests.map((r) => {
+      const obj = r.toObject();
+      if (obj.idProof) {
+        obj.idProof.uploaded = Boolean(obj.idProof.fileName);
+        delete obj.idProof.fileName;
+      }
+      return obj;
+    });
 
     return res.json({
       success: true,
-      count: requests.length,
-      requests,
+      count: sanitized.length,
+      requests: sanitized,
     });
   } catch (error) {
     console.error('Clearance requests error:', error);
@@ -1469,18 +1547,14 @@ router.put('/clearance/requests/:id/decision', async (req, res) => {
 
     await request.save();
 
-    // Trigger automated email dispatch to the visitor
-    emailService
-      .sendClearanceDecisionEmail(request, decision, request.clearanceNotes)
-      .catch((err) => {
-        console.error('Warning: Decision email delivery failed:', err.message);
-      });
+    // Trigger automated email + WhatsApp dispatch to visitor AND alerts to enabled institutional heads
+    notificationOrchestrator.notifyClearanceDecision(request, decision, request.clearanceNotes);
 
     const actionText = decision === 'approved' ? 'Approved & Dispatched to Caretakers' : 'Rejected';
 
     return res.json({
       success: true,
-      message: `Visitor clearance request #${request.referenceCode} for "${request.guestName}" has been ${actionText}. Email notification sent.`,
+      message: `Visitor clearance request #${request.referenceCode} for "${request.guestName}" has been ${actionText}. Email & WhatsApp notifications sent.`,
       request,
     });
   } catch (error) {
@@ -1496,6 +1570,105 @@ router.get('/email-logs', (req, res) => {
     success: true,
     logs: emailService.getRecentEmailLogs(),
   });
+});
+
+// @route   GET /api/admin/whatsapp-logs
+// @desc    Audit history of dispatched WhatsApp notifications
+router.get('/whatsapp-logs', (req, res) => {
+  return res.json({
+    success: true,
+    logs: whatsappService.getRecentWhatsAppLogs(),
+  });
+});
+
+// @route   GET /api/admin/notification-heads
+// @desc    Retrieve configurable notification recipients (no pre-seeded departments)
+router.get('/notification-heads', async (req, res) => {
+  try {
+    const settings = await NotificationSettings.getOrSeed();
+    return res.json({ success: true, settings });
+  } catch (error) {
+    console.error('Error fetching notification recipients:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// @route   PUT /api/admin/notification-heads
+// @desc    Update notification emails/phones & event triggers
+router.put('/notification-heads', async (req, res) => {
+  try {
+    const { recipients } = req.body;
+    if (!Array.isArray(recipients)) {
+      return res.status(400).json({ success: false, message: 'recipients array is required.' });
+    }
+
+    const cleaned = recipients
+      .filter((r) => r && ((r.email || '').trim() || (r.phone || '').trim()))
+      .map((r) => {
+        const label = String(r.label || '').trim();
+        const roleKey = label
+          ? label.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_|_$/g, '') || 'recipient'
+          : 'recipient';
+        return {
+          label,
+          roleKey,
+          email: String(r.email || '').trim().toLowerCase(),
+          phone: String(r.phone || '').trim(),
+          enabled: r.enabled !== false,
+          notifyOnSubmit: r.notifyOnSubmit !== false,
+          notifyOnDecision: r.notifyOnDecision !== false,
+          notifyOnDeparture: r.notifyOnDeparture !== false,
+          notifyOnFacilityUpdate: r.notifyOnFacilityUpdate !== false,
+        };
+      });
+
+    const settings = await NotificationSettings.getOrSeed();
+    settings.recipients = cleaned;
+    settings.updatedBy = req.user?.name || 'Super Administrator';
+    settings.updatedAt = new Date();
+    await settings.save();
+
+    return res.json({
+      success: true,
+      message: 'Notification recipient list saved successfully.',
+      settings,
+    });
+  } catch (error) {
+    console.error('Error updating notification recipients:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// @route   POST /api/admin/notification-heads/test
+// @desc    Send a test email/WhatsApp alert to confirm a recipient
+router.post('/notification-heads/test', async (req, res) => {
+  try {
+    const { email, phone, label } = req.body;
+    if (!email && !phone) {
+      return res.status(400).json({ success: false, message: 'Provide an email or WhatsApp phone number to test.' });
+    }
+
+    const displayName = (label || '').trim() || email || phone || 'Notification Recipient';
+    const results = {};
+    if (email) {
+      results.email = await emailService.sendTestHeadEmail({ to: email.trim(), label: displayName });
+    }
+    if (phone) {
+      results.whatsapp = await whatsappService.sendWhatsAppMessage({
+        to: phone.trim(),
+        message: `*CT University • Test Alert*\nThis confirms WhatsApp notifications are configured for *${displayName}*.`,
+        logType: 'RECIPIENT_TEST_ALERT',
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: `Test alert dispatched${email ? ` to ${email}` : ''}${phone ? ` and WhatsApp ${phone}` : ''}.`,
+      results,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
 });
 
 module.exports = router;

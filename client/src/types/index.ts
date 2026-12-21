@@ -86,12 +86,58 @@ export interface LeisureServiceItem {
   rating: number;
 }
 
+export interface DriverHistoryEntry {
+  leg: 'arrival' | 'departure';
+  vehicle?: string;
+  driver?: string;
+  driverPhone?: string;
+  changedBy?: string;
+  changedAt?: string;
+}
+
+export interface DepartureTransportInfo {
+  selected: boolean;
+  modeOfTransport?: string;
+  pickupLocation?: string;
+  dropLocation?: string;
+  departureDateTime?: string;
+  passengers?: number;
+  vehiclePreference?: string;
+  specialRequests?: string;
+  allocatedVehicle?: string;
+  allocatedDriver?: string;
+  driverPhone?: string;
+  status?: 'pending' | 'assigned' | 'in_transit' | 'completed' | 'cancelled';
+  assignedBy?: string;
+  adminNotes?: string;
+}
+
+export interface IdProofInfo {
+  idType?: string;
+  idNumber?: string;
+  originalName?: string;
+  mimeType?: string;
+  size?: number;
+  uploaded?: boolean;
+  uploadedAt?: string | null;
+}
+
+export interface GateCheckInInfo {
+  token?: string;
+  checkedIn?: boolean;
+  checkedInAt?: string | null;
+  checkedInBy?: string;
+  checkedOut?: boolean;
+  checkedOutAt?: string | null;
+  checkedOutBy?: string;
+}
+
 export interface GuestRequestItem {
   _id: string;
   user?: string;
   guestName: string;
   guestEmail: string;
-  guestPhone: string;
+  guestPhone?: string;
   designation?: string;
   institution?: string;
   hostDepartment?: string;
@@ -99,6 +145,8 @@ export interface GuestRequestItem {
   visitDate?: string;
   purposeOfVisit?: string;
   referenceCode: string;
+  idProof?: IdProofInfo;
+  gateCheckIn?: GateCheckInInfo;
   clearanceStatus?: 'pending' | 'approved' | 'rejected';
   clearedBy?: string;
   clearanceNotes?: string;
@@ -109,6 +157,7 @@ export interface GuestRequestItem {
     checkOutDate?: string;
     roomType?: string;
     guestsCount?: number;
+    gender?: '' | 'Male' | 'Female' | 'Other' | 'Mixed / Group';
     specialRequests?: string;
     allocatedRoom?: string;
     assignedBy?: string;
@@ -117,20 +166,14 @@ export interface GuestRequestItem {
   };
   food?: {
     selected: boolean;
-    dietaryPreference?:
-      | 'Vegetarian (Mess Thali)'
-      | 'Non-Vegetarian'
-      | 'Jain Meal (No Onion/Garlic)'
-      | 'Faculty Special Thali'
-      | 'Simple Canteen Snacks';
     mealsRequired?: string[];
-    specialDietaryNotes?: string;
     cateringStatus?: 'pending' | 'arranged' | 'completed' | 'cancelled';
     assignedBy?: string;
     adminNotes?: string;
   };
   transport?: {
     selected: boolean;
+    modeOfTransport?: string;
     pickupLocation?: string;
     dropLocation?: string;
     pickupDateTime?: string;
@@ -143,6 +186,8 @@ export interface GuestRequestItem {
     status?: 'pending' | 'assigned' | 'in_transit' | 'completed' | 'cancelled';
     assignedBy?: string;
     adminNotes?: string;
+    driverHistory?: DriverHistoryEntry[];
+    departure?: DepartureTransportInfo;
   };
   leisure?: {
     selected: boolean;
@@ -157,3 +202,42 @@ export interface GuestRequestItem {
   updatedAt?: string;
 }
 
+export interface NotificationHeadRecipient {
+  _id?: string;
+  label: string;
+  roleKey: string;
+  email: string;
+  phone: string;
+  enabled: boolean;
+  notifyOnSubmit: boolean;
+  notifyOnDecision: boolean;
+  notifyOnDeparture: boolean;
+  notifyOnFacilityUpdate: boolean;
+}
+
+export const TRANSPORT_MODES = [
+  'Flight',
+  'Train',
+  'Bus',
+  'Personal Car',
+  'Taxi / Cab',
+  'University / Institutional Vehicle',
+  'Auto / Local Transit',
+  'Other',
+] as const;
+
+export const ID_PROOF_TYPES = [
+  'Aadhaar Card',
+  'PAN Card',
+  'Passport',
+  'Voter ID',
+  'Driving License',
+  'Institutional / Faculty ID',
+] as const;
+
+export const LODGING_GENDERS = [
+  'Male',
+  'Female',
+  'Other',
+  'Mixed / Group',
+] as const;
