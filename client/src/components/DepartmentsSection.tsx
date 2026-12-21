@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import type { GuestRequestItem } from '../types';
+import { LODGING_GENDERS, TRANSPORT_MODES } from '../types';
 import {
   CarIcon,
   BedIcon,
@@ -9,54 +11,10 @@ import {
   CloseIcon,
   TrashIcon,
 } from './Icons';
+import { IdProofViewerModal } from './IdProofViewerModal';
+import { buildGuestWhatsAppShareUrl } from '../utils/whatsappHelper';
 
-export interface DepartmentGuestRequest {
-  _id: string;
-  guestName: string;
-  guestEmail: string;
-  guestPhone: string;
-  designation?: string;
-  institution?: string;
-  purposeOfVisit?: string;
-  referenceCode: string;
-  accommodation?: {
-    selected: boolean;
-    checkInDate?: string;
-    checkOutDate?: string;
-    roomType?: string;
-    guestsCount?: number;
-    specialRequests?: string;
-    allocatedRoom?: string;
-    assignedBy?: string;
-    status?: 'pending' | 'allocated' | 'completed' | 'cancelled';
-    adminNotes?: string;
-  };
-  food?: {
-    selected: boolean;
-    dietaryPreference?: 'Vegetarian (Mess Thali)' | 'Non-Vegetarian' | 'Jain Meal (No Onion/Garlic)' | 'Faculty Special Thali' | 'Simple Canteen Snacks';
-    mealsRequired?: string[];
-    specialDietaryNotes?: string;
-    cateringStatus?: 'pending' | 'arranged' | 'completed' | 'cancelled';
-    assignedBy?: string;
-    adminNotes?: string;
-  };
-  transport?: {
-    selected: boolean;
-    pickupLocation?: string;
-    dropLocation?: string;
-    pickupDateTime?: string;
-    passengers?: number;
-    vehiclePreference?: string;
-    allocatedVehicle?: string;
-    allocatedDriver?: string;
-    driverPhone?: string;
-    status?: 'pending' | 'assigned' | 'in_transit' | 'completed' | 'cancelled';
-    assignedBy?: string;
-    adminNotes?: string;
-  };
-  createdAt: string;
-  updatedAt: string;
-}
+export type DepartmentGuestRequest = GuestRequestItem;
 
 interface DepartmentsSectionProps {
   token: string | null;
@@ -110,26 +68,35 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
     checkOutDate: '',
     roomType: 'Faculty Transit Room',
     guestsCount: 1,
+    gender: '' as '' | 'Male' | 'Female' | 'Other' | 'Mixed / Group',
     specialAccommodationRequests: '',
     // Food Selection
     foodNeeded: true,
-    dietaryPreference: 'Vegetarian (Mess Thali)',
     mealsBreakfast: true,
     mealsLunch: true,
     mealsDinner: true,
-    specialDietaryNotes: '',
     // Transport Selection
     transportNeeded: true,
+    modeOfTransport: '',
     pickupLocation: 'University Main Security Gate',
     dropLocation: 'Hostel / Transit Quarters',
     pickupDateTime: '',
     passengers: 1,
     vehiclePreference: 'Campus Shuttle',
+    // Optional Departure Transport
+    departureNeeded: false,
+    departureModeOfTransport: '',
+    departurePickupLocation: 'CT University Campus',
+    departureDropLocation: '',
+    departureDateTime: '',
+    departurePassengers: 1,
+    departureVehiclePreference: 'Campus Shuttle',
   });
 
   // Modal: Department Admin Resource Allocation
   const [assigningRequest, setAssigningRequest] = useState<DepartmentGuestRequest | null>(null);
   const [assignmentData, setAssignmentData] = useState({
+    leg: 'arrival' as 'arrival' | 'departure',
     allocatedVehicle: '',
     allocatedDriver: '',
     driverPhone: '',
@@ -139,6 +106,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
     adminNotes: '',
   });
   const [savingAssignment, setSavingAssignment] = useState(false);
+  const [viewingIdReq, setViewingIdReq] = useState<DepartmentGuestRequest | null>(null);
 
   // Modal: Delete Request Confirmation
   const [requestToDelete, setRequestToDelete] = useState<{ id: string; name: string } | null>(null);
@@ -198,21 +166,30 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
           checkOutDate: formData.checkOutDate,
           roomType: formData.roomType,
           guestsCount: Number(formData.guestsCount) || 1,
+          gender: formData.accommodationNeeded ? formData.gender : '',
           specialRequests: formData.specialAccommodationRequests,
         },
         food: {
           selected: formData.foodNeeded,
-          dietaryPreference: formData.dietaryPreference,
           mealsRequired,
-          specialDietaryNotes: formData.specialDietaryNotes,
         },
         transport: {
           selected: formData.transportNeeded,
+          modeOfTransport: formData.modeOfTransport,
           pickupLocation: formData.pickupLocation,
           dropLocation: formData.dropLocation,
           pickupDateTime: formData.pickupDateTime,
           passengers: Number(formData.passengers) || 1,
           vehiclePreference: formData.vehiclePreference,
+          departure: {
+            selected: formData.departureNeeded,
+            modeOfTransport: formData.departureModeOfTransport,
+            pickupLocation: formData.departurePickupLocation,
+            dropLocation: formData.departureDropLocation,
+            departureDateTime: formData.departureDateTime,
+            passengers: Number(formData.departurePassengers) || 1,
+            vehiclePreference: formData.departureVehiclePreference,
+          },
         },
       };
 
@@ -245,19 +222,26 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
           checkOutDate: '',
           roomType: 'Faculty Transit Room',
           guestsCount: 1,
+          gender: '',
           specialAccommodationRequests: '',
           foodNeeded: true,
-          dietaryPreference: 'Vegetarian (Mess Thali)',
           mealsBreakfast: true,
           mealsLunch: true,
           mealsDinner: true,
-          specialDietaryNotes: '',
           transportNeeded: true,
+          modeOfTransport: '',
           pickupLocation: 'University Main Security Gate',
           dropLocation: 'Hostel / Transit Quarters',
           pickupDateTime: '',
           passengers: 1,
           vehiclePreference: 'Campus Shuttle',
+          departureNeeded: false,
+          departureModeOfTransport: '',
+          departurePickupLocation: 'CT University Campus',
+          departureDropLocation: '',
+          departureDateTime: '',
+          departurePassengers: 1,
+          departureVehiclePreference: 'Campus Shuttle',
         });
         // Reload real data
         loadRequests();
@@ -272,20 +256,25 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
   };
 
   // Open resource assignment modal
-  const handleOpenAssignModal = (reqItem: DepartmentGuestRequest) => {
+  const handleOpenAssignModal = (reqItem: DepartmentGuestRequest, initialLeg?: 'arrival' | 'departure') => {
     setAssigningRequest(reqItem);
     if (activeDept === 'transport') {
+      const leg: 'arrival' | 'departure' =
+        initialLeg || (!reqItem.transport?.selected && reqItem.transport?.departure?.selected ? 'departure' : 'arrival');
+      const target = leg === 'departure' ? reqItem.transport?.departure : reqItem.transport;
       setAssignmentData({
-        allocatedVehicle: reqItem.transport?.allocatedVehicle || '',
-        allocatedDriver: reqItem.transport?.allocatedDriver || '',
-        driverPhone: reqItem.transport?.driverPhone || '',
+        leg,
+        allocatedVehicle: target?.allocatedVehicle || '',
+        allocatedDriver: target?.allocatedDriver || '',
+        driverPhone: target?.driverPhone || '',
         allocatedRoom: '',
-        status: reqItem.transport?.status || 'assigned',
+        status: target?.status || 'assigned',
         cateringStatus: 'arranged',
-        adminNotes: reqItem.transport?.adminNotes || '',
+        adminNotes: target?.adminNotes || '',
       });
     } else if (activeDept === 'accommodation') {
       setAssignmentData({
+        leg: 'arrival',
         allocatedVehicle: '',
         allocatedDriver: '',
         driverPhone: '',
@@ -296,6 +285,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
       });
     } else {
       setAssignmentData({
+        leg: 'arrival',
         allocatedVehicle: '',
         allocatedDriver: '',
         driverPhone: '',
@@ -305,6 +295,20 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
         adminNotes: reqItem.food?.adminNotes || '',
       });
     }
+  };
+
+  const handleSwitchTransportLeg = (nextLeg: 'arrival' | 'departure') => {
+    if (!assigningRequest) return;
+    const target = nextLeg === 'departure' ? assigningRequest.transport?.departure : assigningRequest.transport;
+    setAssignmentData((prev) => ({
+      ...prev,
+      leg: nextLeg,
+      allocatedVehicle: target?.allocatedVehicle || '',
+      allocatedDriver: target?.allocatedDriver || '',
+      driverPhone: target?.driverPhone || '',
+      status: target?.status || 'assigned',
+      adminNotes: target?.adminNotes || '',
+    }));
   };
 
   // Save resource assignment (Dept Admin / Super Admin)
@@ -329,7 +333,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
       const data = await res.json();
       if (data.success) {
         setFeedback({
-          text: `Resource allocated successfully for ${assigningRequest.guestName}.`,
+          text: data.message || `Resource allocated successfully for ${assigningRequest.guestName}.`,
           type: 'success',
         });
         setAssigningRequest(null);
@@ -380,7 +384,9 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
     let matchesStatus = true;
     if (statusFilter !== 'all') {
       if (activeDept === 'transport') {
-        matchesStatus = r.transport?.status === statusFilter;
+        matchesStatus =
+          (Boolean(r.transport?.selected) && r.transport?.status === statusFilter) ||
+          (Boolean(r.transport?.departure?.selected) && r.transport?.departure?.status === statusFilter);
       } else if (activeDept === 'accommodation') {
         matchesStatus = r.accommodation?.status === statusFilter;
       } else if (activeDept === 'food') {
@@ -590,66 +596,173 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                         </span>
                       </td>
                       <td>
-                        <div style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--text-primary)' }}>
-                          From: {r.transport?.pickupLocation || 'TBD'}
-                        </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                          To: {r.transport?.dropLocation || 'TBD'}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="code-chip" style={{ fontSize: '0.6875rem' }}>
-                          {r.transport?.pickupDateTime || 'As per itinerary'}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="label-ui" style={{ fontSize: '0.75rem' }}>
-                          {r.transport?.vehiclePreference || 'Sedan'}
-                        </div>
-                        <div className="label-code-sm" style={{ color: 'var(--text-dim)', fontSize: '0.6875rem' }}>
-                          {r.transport?.passengers || 1} Passenger(s)
-                        </div>
-                      </td>
-                      <td>
-                        {r.transport?.allocatedVehicle || r.transport?.allocatedDriver ? (
-                          <div>
-                            <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.75rem' }}>
-                              {r.transport?.allocatedVehicle}
+                        {r.transport?.selected && (
+                          <div style={{ marginBottom: r.transport?.departure?.selected ? '8px' : 0 }}>
+                            <div style={{ fontSize: '0.6875rem', fontWeight: 700, color: '#0369A1', textTransform: 'uppercase' }}>
+                              Arrival {r.transport.modeOfTransport ? `• ${r.transport.modeOfTransport}` : ''}
                             </div>
-                            <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>
-                              {r.transport?.allocatedDriver} ({r.transport?.driverPhone})
+                            <div style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--text-primary)' }}>
+                              From: {r.transport.pickupLocation || 'TBD'}
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                              To: {r.transport.dropLocation || 'TBD'}
                             </div>
                           </div>
-                        ) : (
-                          <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-                            Pending Dept Admin Assignment
-                          </span>
+                        )}
+                        {r.transport?.departure?.selected && (
+                          <div style={{ paddingTop: r.transport?.selected ? '6px' : 0, borderTop: r.transport?.selected ? '1px dashed var(--border-structural)' : 'none' }}>
+                            <div style={{ fontSize: '0.6875rem', fontWeight: 700, color: '#7C3AED', textTransform: 'uppercase' }}>
+                              Departure {r.transport.departure.modeOfTransport ? `• ${r.transport.departure.modeOfTransport}` : ''}
+                            </div>
+                            <div style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--text-primary)' }}>
+                              From: {r.transport.departure.pickupLocation || 'Campus'}
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                              To: {r.transport.departure.dropLocation || 'TBD'}
+                            </div>
+                          </div>
                         )}
                       </td>
                       <td>
-                        <span
-                          className={`badge-pill ${
-                            r.transport?.status === 'assigned'
-                              ? 'badge-cleared'
-                              : r.transport?.status === 'in_transit'
-                              ? 'badge-primary'
-                              : r.transport?.status === 'completed'
-                              ? 'badge-cleared'
-                              : 'badge-suspended'
-                          }`}
-                        >
-                          {r.transport?.status ? r.transport.status.toUpperCase() : 'PENDING'}
-                        </span>
+                        {r.transport?.selected && (
+                          <div style={{ marginBottom: r.transport?.departure?.selected ? '6px' : 0 }}>
+                            <span className="code-chip" style={{ fontSize: '0.6875rem' }}>
+                              Arr: {r.transport.pickupDateTime || 'As per itinerary'}
+                            </span>
+                          </div>
+                        )}
+                        {r.transport?.departure?.selected && (
+                          <div>
+                            <span className="code-chip" style={{ fontSize: '0.6875rem', background: '#F5F3FF', color: '#6D28D9' }}>
+                              Dep: {r.transport.departure.departureDateTime || 'TBD'}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        {r.transport?.selected && (
+                          <div style={{ marginBottom: r.transport?.departure?.selected ? '6px' : 0 }}>
+                            <div className="label-ui" style={{ fontSize: '0.75rem' }}>
+                              {r.transport.vehiclePreference || 'Campus Shuttle'}
+                            </div>
+                            <div className="label-code-sm" style={{ color: 'var(--text-dim)', fontSize: '0.6875rem' }}>
+                              {r.transport.passengers || 1} Pax
+                            </div>
+                          </div>
+                        )}
+                        {r.transport?.departure?.selected && (
+                          <div>
+                            <div className="label-ui" style={{ fontSize: '0.72rem', color: '#6D28D9' }}>
+                              Dep: {r.transport.departure.vehiclePreference || 'Campus Shuttle'}
+                            </div>
+                            <div className="label-code-sm" style={{ color: 'var(--text-dim)', fontSize: '0.6875rem' }}>
+                              {r.transport.departure.passengers || 1} Pax
+                            </div>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        {r.transport?.selected && (
+                          <div style={{ marginBottom: r.transport?.departure?.selected ? '6px' : 0 }}>
+                            {r.transport.allocatedVehicle || r.transport.allocatedDriver ? (
+                              <div>
+                                <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.75rem' }}>
+                                  Arr: {r.transport.allocatedVehicle || 'Vehicle TBD'}
+                                </div>
+                                <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>
+                                  {r.transport.allocatedDriver || 'Driver TBD'}{r.transport.driverPhone ? ` (${r.transport.driverPhone})` : ''}
+                                </div>
+                              </div>
+                            ) : (
+                              <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Arr: Pending Assignment</span>
+                            )}
+                          </div>
+                        )}
+                        {r.transport?.departure?.selected && (
+                          <div>
+                            {r.transport.departure.allocatedVehicle || r.transport.departure.allocatedDriver ? (
+                              <div>
+                                <div style={{ fontWeight: 600, color: '#6D28D9', fontSize: '0.75rem' }}>
+                                  Dep: {r.transport.departure.allocatedVehicle || 'Vehicle TBD'}
+                                </div>
+                                <div style={{ fontSize: '0.6875rem', color: 'var(--text-muted)' }}>
+                                  {r.transport.departure.allocatedDriver || 'Driver TBD'}{r.transport.departure.driverPhone ? ` (${r.transport.departure.driverPhone})` : ''}
+                                </div>
+                              </div>
+                            ) : (
+                              <span style={{ fontSize: '0.72rem', color: '#7C3AED' }}>Dep: Pending Assignment</span>
+                            )}
+                          </div>
+                        )}
+                        {r.transport?.driverHistory && r.transport.driverHistory.length > 0 && (
+                          <div style={{ fontSize: '0.65rem', color: '#B45309', marginTop: '3px', fontWeight: 600 }}>
+                            ↺ {r.transport.driverHistory.length} driver update(s)
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                          {r.transport?.selected && (
+                            <span
+                              className={`badge-pill ${
+                                r.transport.status === 'assigned'
+                                  ? 'badge-cleared'
+                                  : r.transport.status === 'in_transit'
+                                  ? 'badge-primary'
+                                  : r.transport.status === 'completed'
+                                  ? 'badge-cleared'
+                                  : 'badge-suspended'
+                              }`}
+                            >
+                              ARR: {r.transport.status ? r.transport.status.toUpperCase() : 'PENDING'}
+                            </span>
+                          )}
+                          {r.transport?.departure?.selected && (
+                            <span
+                              className={`badge-pill ${
+                                r.transport.departure.status === 'assigned'
+                                  ? 'badge-cleared'
+                                  : r.transport.departure.status === 'in_transit'
+                                  ? 'badge-primary'
+                                  : r.transport.departure.status === 'completed'
+                                  ? 'badge-cleared'
+                                  : 'badge-suspended'
+                              }`}
+                            >
+                              DEP: {r.transport.departure.status ? r.transport.departure.status.toUpperCase() : 'PENDING'}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '6px' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          {r.idProof?.uploaded && (
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-secondary"
+                              onClick={() => setViewingIdReq(r)}
+                              title="View uploaded ID proof"
+                            >
+                              ID
+                            </button>
+                          )}
+                          <a
+                            href={buildGuestWhatsAppShareUrl(r)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-xs btn-secondary"
+                            style={{ textDecoration: 'none', color: '#15803D', borderColor: '#86EFAC' }}
+                            title="Share via WhatsApp"
+                          >
+                            WA
+                          </a>
                           <button
                             type="button"
                             className="btn btn-xs btn-secondary"
                             onClick={() => handleOpenAssignModal(r)}
-                            title="Assign Driver or Vehicle"
+                            title="Assign or Change Driver / Vehicle"
                           >
-                            Assign Resource
+                            {r.transport?.allocatedDriver || r.transport?.departure?.allocatedDriver ? 'Change Driver' : 'Assign Resource'}
                           </button>
                           <button
                             type="button"
@@ -745,6 +858,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                         </span>
                         <div className="label-code-sm" style={{ color: 'var(--text-dim)', fontSize: '0.6875rem' }}>
                           {r.accommodation?.guestsCount || 1} Guest(s)
+                          {r.accommodation?.gender ? ` • ${r.accommodation.gender}` : ''}
                         </div>
                       </td>
                       <td>
@@ -777,7 +891,27 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                         </span>
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '6px' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          {r.idProof?.uploaded && (
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-secondary"
+                              onClick={() => setViewingIdReq(r)}
+                              title="View uploaded ID proof"
+                            >
+                              ID
+                            </button>
+                          )}
+                          <a
+                            href={buildGuestWhatsAppShareUrl(r)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-xs btn-secondary"
+                            style={{ textDecoration: 'none', color: '#15803D', borderColor: '#86EFAC' }}
+                            title="Share via WhatsApp"
+                          >
+                            WA
+                          </a>
                           <button
                             type="button"
                             className="btn btn-xs btn-secondary"
@@ -813,9 +947,9 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
               <thead>
                 <tr>
                   <th>Guest Information</th>
-                  <th>Dietary Preference</th>
+                  <th>Visit Date</th>
                   <th>Meals Requested</th>
-                  <th>Special Dietary & Allergens</th>
+                  <th>Mess / Admin Notes</th>
                   <th>Catering Status</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -849,7 +983,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                         No Food & Dining Requests Found
                       </div>
                       <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', maxWidth: '420px', margin: '0 auto' }}>
-                        Special dietary preferences, banquet catering, and VIP dining meal requests submitted by guests will automatically appear here for kitchen administration.
+                        Hostel mess meal pass and dining requests submitted by guests will automatically appear here for mess administration.
                       </div>
                     </td>
                   </tr>
@@ -866,8 +1000,8 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                         </span>
                       </td>
                       <td>
-                        <span className="label-ui" style={{ fontSize: '0.75rem' }}>
-                          {r.food?.dietaryPreference || 'Vegetarian (Mess Thali)'}
+                        <span className="code-chip" style={{ fontSize: '0.6875rem' }}>
+                          {r.visitDate || 'As scheduled'}
                         </span>
                       </td>
                       <td>
@@ -885,7 +1019,7 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                       </td>
                       <td>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', maxWidth: '280px' }}>
-                          {r.food?.specialDietaryNotes || 'Standard university catering'}
+                          {r.food?.adminNotes || 'Standard hostel mess dining'}
                         </div>
                       </td>
                       <td>
@@ -1074,6 +1208,19 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                         </div>
                       </div>
                       <div>
+                        <label className="label-ui">Guest Gender (for room allocation)</label>
+                        <select
+                          className="text-input"
+                          value={formData.gender}
+                          onChange={(e) => setFormData({ ...formData, gender: e.target.value as any })}
+                        >
+                          <option value="">Select gender...</option>
+                          {LODGING_GENDERS.map((g) => (
+                            <option key={g} value={g}>{g}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
                         <label className="label-ui">Special Lodging Requests</label>
                         <input
                           type="text"
@@ -1100,60 +1247,34 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
 
                   {formData.foodNeeded && (
                     <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                        <div>
-                          <label className="label-ui">Dietary Preference</label>
-                          <select
-                            className="text-input"
-                            value={formData.dietaryPreference}
-                            onChange={(e) => setFormData({ ...formData, dietaryPreference: e.target.value as any })}
-                          >
-                            <option value="Vegetarian (Mess Thali)">Vegetarian (Mess Thali)</option>
-                            <option value="Non-Vegetarian">Non-Vegetarian</option>
-                            <option value="Jain Meal (No Onion/Garlic)">Jain Meal (No Onion/Garlic)</option>
-                            <option value="Faculty Special Thali">Faculty Special Thali</option>
-                            <option value="Simple Canteen Snacks">Simple Canteen Snacks</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="label-ui">Required Daily Meals</label>
-                          <div style={{ display: 'flex', gap: '12px', marginTop: '6px' }}>
-                            <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <input
-                                type="checkbox"
-                                checked={formData.mealsBreakfast}
-                                onChange={(e) => setFormData({ ...formData, mealsBreakfast: e.target.checked })}
-                              />
-                              Breakfast
-                            </label>
-                            <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <input
-                                type="checkbox"
-                                checked={formData.mealsLunch}
-                                onChange={(e) => setFormData({ ...formData, mealsLunch: e.target.checked })}
-                              />
-                              Lunch
-                            </label>
-                            <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <input
-                                type="checkbox"
-                                checked={formData.mealsDinner}
-                                onChange={(e) => setFormData({ ...formData, mealsDinner: e.target.checked })}
-                              />
-                              Dinner
-                            </label>
-                          </div>
-                        </div>
-                      </div>
                       <div>
-                        <label className="label-ui">Allergies / Special Dining Notes</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Gluten-free, no peanuts, mild spices"
-                          className="text-input"
-                          value={formData.specialDietaryNotes}
-                          onChange={(e) => setFormData({ ...formData, specialDietaryNotes: e.target.value })}
-                        />
+                        <label className="label-ui">Required Daily Meals</label>
+                        <div style={{ display: 'flex', gap: '12px', marginTop: '6px' }}>
+                          <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <input
+                              type="checkbox"
+                              checked={formData.mealsBreakfast}
+                              onChange={(e) => setFormData({ ...formData, mealsBreakfast: e.target.checked })}
+                            />
+                            Breakfast
+                          </label>
+                          <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <input
+                              type="checkbox"
+                              checked={formData.mealsLunch}
+                              onChange={(e) => setFormData({ ...formData, mealsLunch: e.target.checked })}
+                            />
+                            Lunch
+                          </label>
+                          <label style={{ fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <input
+                              type="checkbox"
+                              checked={formData.mealsDinner}
+                              onChange={(e) => setFormData({ ...formData, mealsDinner: e.target.checked })}
+                            />
+                            Dinner
+                          </label>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -1172,6 +1293,19 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
 
                   {formData.transportNeeded && (
                     <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <div>
+                        <label className="label-ui">Mode of Transport</label>
+                        <select
+                          className="text-input"
+                          value={formData.modeOfTransport}
+                          onChange={(e) => setFormData({ ...formData, modeOfTransport: e.target.value })}
+                        >
+                          <option value="">Select mode of transport...</option>
+                          {TRANSPORT_MODES.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                      </div>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                         <div>
                           <label className="label-ui">Pickup Location</label>
@@ -1233,6 +1367,78 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                       </div>
                     </div>
                   )}
+
+                  <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px dashed var(--border-structural)' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}>
+                      <input
+                        type="checkbox"
+                        checked={formData.departureNeeded}
+                        onChange={(e) => setFormData({ ...formData, departureNeeded: e.target.checked })}
+                      />
+                      <span>Also Request Departure / Return Transport (Optional)</span>
+                    </label>
+                    {formData.departureNeeded && (
+                      <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div>
+                          <label className="label-ui">Departure Mode of Transport</label>
+                          <select
+                            className="text-input"
+                            value={formData.departureModeOfTransport}
+                            onChange={(e) => setFormData({ ...formData, departureModeOfTransport: e.target.value })}
+                          >
+                            <option value="">Select mode...</option>
+                            {TRANSPORT_MODES.map((m) => (
+                              <option key={m} value={m}>{m}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                          <div>
+                            <label className="label-ui">Departure Pickup</label>
+                            <input
+                              type="text"
+                              className="text-input"
+                              value={formData.departurePickupLocation}
+                              onChange={(e) => setFormData({ ...formData, departurePickupLocation: e.target.value })}
+                            />
+                          </div>
+                          <div>
+                            <label className="label-ui">Departure Drop Destination</label>
+                            <input
+                              type="text"
+                              placeholder="e.g. Ludhiana Railway Station"
+                              className="text-input"
+                              value={formData.departureDropLocation}
+                              onChange={(e) => setFormData({ ...formData, departureDropLocation: e.target.value })}
+                            />
+                          </div>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                          <div>
+                            <label className="label-ui">Departure Date & Time</label>
+                            <input
+                              type="text"
+                              placeholder="e.g. 30 Oct, 04:00 PM"
+                              className="text-input mono"
+                              value={formData.departureDateTime}
+                              onChange={(e) => setFormData({ ...formData, departureDateTime: e.target.value })}
+                            />
+                          </div>
+                          <div>
+                            <label className="label-ui">Departure Passengers</label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={15}
+                              className="text-input mono"
+                              value={formData.departurePassengers}
+                              onChange={(e) => setFormData({ ...formData, departurePassengers: Number(e.target.value) })}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1300,7 +1506,13 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
             >
               <div>
                 <h3 className="headline-sm" style={{ margin: 0, fontSize: '1.125rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Assign {activeDept === 'transport' ? 'Vehicle & Driver' : activeDept === 'accommodation' ? 'Room / Suite' : 'Catering Details'}
+                  {activeDept === 'transport'
+                    ? (assignmentData.allocatedDriver || assignmentData.allocatedVehicle
+                        ? `Change ${assignmentData.leg === 'departure' ? 'Departure' : 'Arrival'} Driver Details`
+                        : `Assign ${assignmentData.leg === 'departure' ? 'Departure' : 'Arrival'} Vehicle & Driver`)
+                    : activeDept === 'accommodation'
+                    ? 'Assign Room / Suite'
+                    : 'Assign Catering Details'}
                 </h3>
                 <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>
                   Guest: <strong style={{ color: 'var(--text-primary)' }}>{assigningRequest.guestName}</strong>{' '}
@@ -1344,13 +1556,52 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
               >
                 {activeDept === 'transport' && (
                   <>
+                    {(assigningRequest.transport?.selected && assigningRequest.transport?.departure?.selected) && (
+                      <div style={{ display: 'flex', gap: '8px', marginBottom: '2px' }}>
+                        <button
+                          type="button"
+                          className={`btn btn-xs ${assignmentData.leg === 'arrival' ? 'btn-primary' : 'btn-secondary'}`}
+                          onClick={() => handleSwitchTransportLeg('arrival')}
+                        >
+                          Arrival Leg
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-xs ${assignmentData.leg === 'departure' ? 'btn-primary' : 'btn-secondary'}`}
+                          style={assignmentData.leg === 'departure' ? { background: '#7C3AED', borderColor: '#7C3AED' } : {}}
+                          onClick={() => handleSwitchTransportLeg('departure')}
+                        >
+                          Departure Leg
+                        </button>
+                      </div>
+                    )}
+
+                    {assignmentData.leg === 'departure' && assigningRequest.transport?.allocatedDriver && (
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-secondary"
+                          onClick={() =>
+                            setAssignmentData((prev) => ({
+                              ...prev,
+                              allocatedVehicle: assigningRequest.transport?.allocatedVehicle || '',
+                              allocatedDriver: assigningRequest.transport?.allocatedDriver || '',
+                              driverPhone: assigningRequest.transport?.driverPhone || '',
+                            }))
+                          }
+                        >
+                          Copy Arrival Driver Details
+                        </button>
+                      </div>
+                    )}
+
                     <div>
                       <label className="label-ui" style={{ marginBottom: '6px', display: 'block' }}>
                         Allocated Vehicle
                       </label>
                       <input
                         type="text"
-                        placeholder="e.g. Toyota Innova Crysta (DL-01-AB-1204)"
+                        placeholder="e.g. Toyota Innova Crysta (PB-10-AB-1204)"
                         className="text-input"
                         value={assignmentData.allocatedVehicle}
                         onChange={(e) => setAssignmentData({ ...assignmentData, allocatedVehicle: e.target.value })}
@@ -1396,6 +1647,36 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                         <option value="in_transit">In Transit</option>
                         <option value="completed">Completed</option>
                       </select>
+                    </div>
+                    <div>
+                      <label className="label-ui" style={{ marginBottom: '6px', display: 'block' }}>
+                        Transport Officer Notes
+                      </label>
+                      <textarea
+                        rows={2}
+                        placeholder="Optional driver/gate instruction (sent to guest)"
+                        className="text-input"
+                        value={assignmentData.adminNotes}
+                        onChange={(e) => setAssignmentData({ ...assignmentData, adminNotes: e.target.value })}
+                      />
+                    </div>
+                    {assigningRequest.transport?.driverHistory && assigningRequest.transport.driverHistory.length > 0 && (
+                      <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '6px', padding: '8px 10px', fontSize: '0.72rem' }}>
+                        <div style={{ fontWeight: 700, color: '#92400E', marginBottom: '4px' }}>
+                          Previous Driver History ({assigningRequest.transport.driverHistory.length})
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxHeight: '100px', overflowY: 'auto' }}>
+                          {assigningRequest.transport.driverHistory.map((h, idx) => (
+                            <div key={idx} style={{ color: '#78350F' }}>
+                              [{h.leg.toUpperCase()}] {h.driver || '—'} ({h.driverPhone || '—'}) • {h.vehicle || '—'} — changed by {h.changedBy || 'Officer'}
+                              {h.changedAt ? ` (${new Date(h.changedAt).toLocaleString()})` : ''}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div style={{ fontSize: '0.72rem', color: '#475569', background: '#F0F9FF', padding: '6px 10px', borderRadius: '6px' }}>
+                      Saving changes automatically sends updated Email & WhatsApp alerts to the guest and enabled institutional heads.
                     </div>
                   </>
                 )}
@@ -1450,11 +1731,11 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
                     </div>
                     <div>
                       <label className="label-ui" style={{ marginBottom: '6px', display: 'block' }}>
-                        Kitchen / Dining Hall Notes
+                        Mess / Dining Hall Notes
                       </label>
                       <textarea
                         rows={2}
-                        placeholder="e.g. Notified Executive Chef for Jain Meal at Syndicate Table"
+                        placeholder="e.g. Breakfast & lunch mess coupons issued at counter"
                         className="text-input"
                         value={assignmentData.adminNotes}
                         onChange={(e) => setAssignmentData({ ...assignmentData, adminNotes: e.target.value })}
@@ -1577,6 +1858,15 @@ export const DepartmentsSection: React.FC<DepartmentsSectionProps> = ({ token })
             </div>
           </div>
         </div>
+      )}
+      {viewingIdReq && (
+        <IdProofViewerModal
+          requestId={viewingIdReq._id}
+          guestName={viewingIdReq.guestName}
+          idType={viewingIdReq.idProof?.idType}
+          token={token}
+          onClose={() => setViewingIdReq(null)}
+        />
       )}
     </div>
   );

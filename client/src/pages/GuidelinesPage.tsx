@@ -74,7 +74,7 @@ export const GuidelinesPage: React.FC = () => {
                   <div>• <strong>Lunch:</strong> 12:15 PM – 02:00 PM</div>
                   <div>• <strong>Dinner:</strong> 07:30 PM – 09:15 PM</div>
                   <div style={{ marginTop: '4px', fontSize: '0.75rem', color: '#64748B' }}>
-                    Standard pure vegetarian thali served. For special dietary needs, kindly inform the mess supervisor.
+                    Standard campus mess thali served during scheduled meal hours.
                   </div>
                 </div>
               </div>

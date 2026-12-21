@@ -17,6 +17,7 @@ import { VerifiedStaffTab } from '../components/VerifiedStaffTab';
 import { ManageStaffTab } from '../components/ManageStaffTab';
 import { DepartmentsSection } from '../components/DepartmentsSection';
 import { VisitorClearanceTab } from '../components/VisitorClearanceTab';
+import { NotificationHeadsTab } from '../components/NotificationHeadsTab';
 
 interface SuperAdminPageProps {
   currentUser: User | null;
@@ -45,11 +46,12 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
   const isViewingDepartments = location.pathname.includes('/departments');
   const isViewingManageStaff = location.pathname.includes('/manage-staff');
   const isViewingVerifiedRoster = location.pathname.includes('/verified-staff');
+  const isViewingNotificationHeads = location.pathname.includes('/notification-heads');
   const isViewingGuestUsers = location.pathname.includes('/guests');
   const isViewingStaffUsers = location.pathname.includes('/staff') || location.pathname.includes('/users');
 
   // Default view when visiting /super-admin is the Visitor Approvals & Clearance Desk!
-  const isViewingClearance = !isViewingDepartments && !isViewingManageStaff && !isViewingVerifiedRoster && !isViewingGuestUsers && !isViewingStaffUsers;
+  const isViewingClearance = !isViewingDepartments && !isViewingManageStaff && !isViewingVerifiedRoster && !isViewingNotificationHeads && !isViewingGuestUsers && !isViewingStaffUsers;
   const activeTab: 'staff' | 'guest' = isViewingGuestUsers ? 'guest' : 'staff';
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -354,6 +356,28 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
                 <span>Departments</span>
               </div>
             </button>
+
+            <button
+              type="button"
+              className={`admin-sidebar-tab ${isViewingNotificationHeads ? 'active' : ''}`}
+              onClick={() => navigate('/super-admin/notification-heads')}
+            >
+              <div className="admin-sidebar-tab-left">
+                <span className="admin-sidebar-tab-icon">📧</span>
+                <span>Notification Emails</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="admin-sidebar-tab"
+              onClick={() => navigate('/gate-verify')}
+            >
+              <div className="admin-sidebar-tab-left">
+                <span className="admin-sidebar-tab-icon">📱</span>
+                <span>Gate QR Verify</span>
+              </div>
+            </button>
           </nav>
         </div>
 
@@ -390,6 +414,8 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
             <h1 className="headline-lg">
               {isViewingClearance
                 ? 'Visitor Clearance & Approvals'
+                : isViewingNotificationHeads
+                ? 'Notification Emails'
                 : isViewingDepartments
                 ? 'Departments Governance'
                 : isViewingManageStaff
@@ -403,6 +429,8 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
             <p className="body-sm">
               {isViewingClearance
                 ? 'Dean Office Gatekeeper: Review external visitors, grant campus visit clearances, and dispatch requirements to Hostel, Mess, and Transit Caretaker Desks.'
+                : isViewingNotificationHeads
+                ? 'Add any email addresses (and optional WhatsApp numbers) that should receive automated visitor alerts.'
                 : isViewingDepartments
                 ? 'Academic faculties, divisions, and departmental governance workspace.'
                 : isViewingManageStaff
@@ -416,7 +444,7 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
           </div>
 
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            {(isViewingManageStaff || isViewingDepartments || isViewingVerifiedRoster) && (
+            {(isViewingManageStaff || isViewingDepartments || isViewingVerifiedRoster || isViewingNotificationHeads) && (
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
@@ -456,6 +484,8 @@ export const SuperAdminPage: React.FC<SuperAdminPageProps> = ({
         {/* VIEW CONTENT */}
       {isViewingClearance ? (
         <VisitorClearanceTab token={token} />
+      ) : isViewingNotificationHeads ? (
+        <NotificationHeadsTab token={token} />
       ) : isViewingDepartments ? (
         <DepartmentsSection token={token} />
       ) : isViewingManageStaff ? (

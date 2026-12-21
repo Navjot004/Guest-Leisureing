@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const GuestRequest = require('../models/GuestRequest');
-const emailService = require('../services/emailService');
+const notificationOrchestrator = require('../services/notificationOrchestrator');
 const { verifyDeptAdmin, escapeRegex } = require('../middleware/auth');
 
 // All routes here require strictly Department Admin privileges (Role is Role isolation)
@@ -9,7 +9,6 @@ router.use(verifyDeptAdmin);
 
 const VALID_DESKS = ['accommodation', 'catering', 'transport'];
 
-// Normalize department query param or route param
 function normalizeDept(deptParam) {
   const d = (deptParam || '').toLowerCase().trim();
   if (d === 'food' || d === 'catering' || d === 'dining' || d.includes('cater') || d.includes('food') || d.includes('mess')) {
@@ -24,7 +23,6 @@ function normalizeDept(deptParam) {
   return d;
 }
 
-// Middleware to ensure Dept Admin can ONLY access their own assigned department
 function ensureDepartmentScope(req, res, next) {
   if (req.user?.role === 'superadmin' || req.user?.isSuperAdmin === true) {
     return res.status(403).json({
@@ -59,16 +57,11 @@ function ensureDepartmentScope(req, res, next) {
 }
 
 // @route   GET /api/dept-admin/profile
-// @desc    Get current department admin identity & assigned department
 router.get('/profile', (req, res) => {
-  return res.json({
-    success: true,
-    user: req.user,
-  });
+  return res.json({ success: true, user: req.user });
 });
 
 // @route   GET /api/dept-admin/:department/stats
-// @desc    Get real-time KPI metrics for this department (only for Super Admin approved requests)
 router.get('/:department/stats', ensureDepartmentScope, async (req, res) => {
   try {
     const dept = normalizeDept(req.params.department);
@@ -82,71 +75,51 @@ router.get('/:department/stats', ensureDepartmentScope, async (req, res) => {
     if (dept === 'accommodation') {
       [total, pending, inProgress, completed] = await Promise.all([
         GuestRequest.countDocuments({ ...baseFilter, 'accommodation.selected': true }),
-        GuestRequest.countDocuments({
-          ...baseFilter,
-          'accommodation.selected': true,
-          'accommodation.status': 'pending',
-        }),
-        GuestRequest.countDocuments({
-          ...baseFilter,
-          'accommodation.selected': true,
-          'accommodation.status': 'allocated',
-        }),
-        GuestRequest.countDocuments({
-          ...baseFilter,
-          'accommodation.selected': true,
-          'accommodation.status': 'completed',
-        }),
+        GuestRequest.countDocuments({ ...baseFilter, 'accommodation.selected': true, 'accommodation.status': 'pending' }),
+        GuestRequest.countDocuments({ ...baseFilter, 'accommodation.selected': true, 'accommodation.status': 'allocated' }),
+        GuestRequest.countDocuments({ ...baseFilter, 'accommodation.selected': true, 'accommodation.status': 'completed' }),
       ]);
     } else if (dept === 'catering') {
       [total, pending, inProgress, completed] = await Promise.all([
         GuestRequest.countDocuments({ ...baseFilter, 'food.selected': true }),
-        GuestRequest.countDocuments({
-          ...baseFilter,
-          'food.selected': true,
-          'food.cateringStatus': 'pending',
-        }),
-        GuestRequest.countDocuments({
-          ...baseFilter,
-          'food.selected': true,
-          'food.cateringStatus': 'arranged',
-        }),
-        GuestRequest.countDocuments({
-          ...baseFilter,
-          'food.selected': true,
-          'food.cateringStatus': 'completed',
-        }),
+        GuestRequest.countDocuments({ ...baseFilter, 'food.selected': true, 'food.cateringStatus': 'pending' }),
+        GuestRequest.countDocuments({ ...baseFilter, 'food.selected': true, 'food.cateringStatus': 'arranged' }),
+        GuestRequest.countDocuments({ ...baseFilter, 'food.selected': true, 'food.cateringStatus': 'completed' }),
       ]);
     } else if (dept === 'transport') {
+      const anyTransport = {
+        ...baseFilter,
+        $or: [{ 'transport.selected': true }, { 'transport.departure.selected': true }],
+      };
       [total, pending, inProgress, completed] = await Promise.all([
-        GuestRequest.countDocuments({ ...baseFilter, 'transport.selected': true }),
+        GuestRequest.countDocuments(anyTransport),
         GuestRequest.countDocuments({
           ...baseFilter,
-          'transport.selected': true,
-          'transport.status': 'pending',
+          $or: [
+            { 'transport.selected': true, 'transport.status': 'pending' },
+            { 'transport.departure.selected': true, 'transport.departure.status': 'pending' },
+          ],
         }),
         GuestRequest.countDocuments({
           ...baseFilter,
-          'transport.selected': true,
-          'transport.status': { $in: ['assigned', 'in_transit'] },
+          $or: [
+            { 'transport.selected': true, 'transport.status': { $in: ['assigned', 'in_transit'] } },
+            { 'transport.departure.selected': true, 'transport.departure.status': { $in: ['assigned', 'in_transit'] } },
+          ],
         }),
         GuestRequest.countDocuments({
           ...baseFilter,
-          'transport.selected': true,
-          'transport.status': 'completed',
+          $or: [
+            { 'transport.selected': true, 'transport.status': 'completed' },
+            { 'transport.departure.selected': true, 'transport.departure.status': 'completed' },
+          ],
         }),
       ]);
     }
 
     return res.json({
       success: true,
-      stats: {
-        department: dept,
-        total,
-        pending,
-        inProgress,
-        completed,
-      },
+      stats: { department: dept, total, pending, inProgress, completed },
     });
   } catch (error) {
     console.error('Error fetching department stats:', error);
@@ -155,16 +128,12 @@ router.get('/:department/stats', ensureDepartmentScope, async (req, res) => {
 });
 
 // @route   GET /api/dept-admin/:department/requests
-// @desc    Retrieve guest visit requests relevant to this department (ONLY Super Admin approved requests)
 router.get('/:department/requests', ensureDepartmentScope, async (req, res) => {
   try {
     const dept = normalizeDept(req.params.department);
     const { status, search } = req.query;
 
-    // Strict institutional rule: Caretakers only see requests that were APPROVED by Super Admin / Dean
-    let filter = {
-      clearanceStatus: 'approved',
-    };
+    const filter = { clearanceStatus: 'approved' };
 
     if (dept === 'accommodation') {
       filter['accommodation.selected'] = true;
@@ -177,15 +146,20 @@ router.get('/:department/requests', ensureDepartmentScope, async (req, res) => {
         filter['food.cateringStatus'] = status;
       }
     } else if (dept === 'transport') {
-      filter['transport.selected'] = true;
+      const transportOr = [{ 'transport.selected': true }, { 'transport.departure.selected': true }];
       if (status && status !== 'all') {
-        filter['transport.status'] = status;
+        filter.$or = [
+          { 'transport.selected': true, 'transport.status': status },
+          { 'transport.departure.selected': true, 'transport.departure.status': status },
+        ];
+      } else {
+        filter.$or = transportOr;
       }
     }
 
     if (search && search.trim()) {
       const q = escapeRegex(search.trim());
-      filter.$or = [
+      const searchOr = [
         { guestName: { $regex: q, $options: 'i' } },
         { guestEmail: { $regex: q, $options: 'i' } },
         { guestPhone: { $regex: q, $options: 'i' } },
@@ -193,15 +167,30 @@ router.get('/:department/requests', ensureDepartmentScope, async (req, res) => {
         { institution: { $regex: q, $options: 'i' } },
         { referenceCode: { $regex: q, $options: 'i' } },
       ];
+      if (filter.$or) {
+        const existingOr = filter.$or;
+        delete filter.$or;
+        filter.$and = [{ $or: existingOr }, { $or: searchOr }];
+      } else {
+        filter.$or = searchOr;
+      }
     }
 
     const requests = await GuestRequest.find(filter).sort({ createdAt: -1 });
+    const sanitized = requests.map((r) => {
+      const obj = r.toObject();
+      if (obj.idProof) {
+        obj.idProof.uploaded = Boolean(obj.idProof.fileName);
+        delete obj.idProof.fileName;
+      }
+      return obj;
+    });
 
     return res.json({
       success: true,
       department: dept,
-      count: requests.length,
-      requests,
+      count: sanitized.length,
+      requests: sanitized,
     });
   } catch (error) {
     console.error('Error fetching department requests:', error);
@@ -210,7 +199,7 @@ router.get('/:department/requests', ensureDepartmentScope, async (req, res) => {
 });
 
 // @route   PUT /api/dept-admin/:department/requests/:id/assign
-// @desc    Assign resources and update department-specific status
+// @desc    Assign resources, change driver details (arrival or departure), and update department status
 router.put('/:department/requests/:id/assign', ensureDepartmentScope, async (req, res) => {
   try {
     const dept = normalizeDept(req.params.department);
@@ -226,6 +215,9 @@ router.put('/:department/requests/:id/assign', ensureDepartmentScope, async (req
     }
 
     const adminName = req.user?.name || 'Department Administrator';
+    let leg = 'arrival';
+    let isDriverChange = false;
+    let previousDriver = null;
 
     if (dept === 'accommodation') {
       if (assignmentData.allocatedRoom !== undefined) {
@@ -247,55 +239,93 @@ router.put('/:department/requests/:id/assign', ensureDepartmentScope, async (req
       }
       request.food.assignedBy = adminName;
     } else if (dept === 'transport') {
-      if (assignmentData.allocatedVehicle !== undefined) {
-        request.transport.allocatedVehicle = assignmentData.allocatedVehicle.trim();
+      leg = assignmentData.leg === 'departure' ? 'departure' : 'arrival';
+      if (leg === 'departure' && !request.transport.departure) {
+        request.transport.departure = {};
       }
-      if (assignmentData.allocatedDriver !== undefined) {
-        request.transport.allocatedDriver = assignmentData.allocatedDriver.trim();
+      const target = leg === 'departure' ? request.transport.departure : request.transport;
+
+      const prevVehicle = (target.allocatedVehicle || '').trim();
+      const prevDriver = (target.allocatedDriver || '').trim();
+      const prevPhone = (target.driverPhone || '').trim();
+      const hadPreviousDriver = Boolean(prevVehicle || prevDriver || prevPhone);
+
+      const nextVehicle =
+        assignmentData.allocatedVehicle !== undefined ? assignmentData.allocatedVehicle.trim() : prevVehicle;
+      const nextDriver =
+        assignmentData.allocatedDriver !== undefined ? assignmentData.allocatedDriver.trim() : prevDriver;
+      const nextPhone =
+        assignmentData.driverPhone !== undefined ? assignmentData.driverPhone.trim() : prevPhone;
+
+      if (
+        hadPreviousDriver &&
+        (nextVehicle !== prevVehicle || nextDriver !== prevDriver || nextPhone !== prevPhone)
+      ) {
+        isDriverChange = true;
+        previousDriver = {
+          vehicle: prevVehicle,
+          driver: prevDriver,
+          driverPhone: prevPhone,
+        };
+        if (!Array.isArray(request.transport.driverHistory)) {
+          request.transport.driverHistory = [];
+        }
+        request.transport.driverHistory.push({
+          leg,
+          vehicle: prevVehicle,
+          driver: prevDriver,
+          driverPhone: prevPhone,
+          changedBy: adminName,
+          changedAt: new Date(),
+        });
       }
-      if (assignmentData.driverPhone !== undefined) {
-        request.transport.driverPhone = assignmentData.driverPhone.trim();
-      }
-      if (assignmentData.status !== undefined) {
-        request.transport.status = assignmentData.status;
-      }
-      if (assignmentData.adminNotes !== undefined) {
-        request.transport.adminNotes = assignmentData.adminNotes.trim();
-      }
-      request.transport.assignedBy = adminName;
+
+      if (assignmentData.allocatedVehicle !== undefined) target.allocatedVehicle = nextVehicle;
+      if (assignmentData.allocatedDriver !== undefined) target.allocatedDriver = nextDriver;
+      if (assignmentData.driverPhone !== undefined) target.driverPhone = nextPhone;
+      if (assignmentData.status !== undefined) target.status = assignmentData.status;
+      if (assignmentData.adminNotes !== undefined) target.adminNotes = assignmentData.adminNotes.trim();
+      target.assignedBy = adminName;
     }
 
     request.updatedAt = new Date();
     await request.save();
 
-    // Trigger automated email update only when facility is actively allotted/scheduled (not declined/completed)
     const facilityType = dept === 'catering' ? 'food' : dept;
     const activeStatus =
       dept === 'accommodation'
         ? request.accommodation?.status
         : dept === 'catering'
           ? request.food?.cateringStatus
-          : request.transport?.status;
-    const shouldNotifyAllotment = ['allocated', 'arranged', 'assigned', 'in_transit'].includes(activeStatus);
+          : leg === 'departure'
+            ? request.transport?.departure?.status
+            : request.transport?.status;
+
+    const shouldNotifyAllotment =
+      isDriverChange || ['allocated', 'arranged', 'assigned', 'in_transit'].includes(activeStatus);
 
     if (shouldNotifyAllotment) {
-      const details = {
+      const targetTransport =
+        leg === 'departure' ? request.transport?.departure || {} : request.transport || {};
+      notificationOrchestrator.notifyFacilityUpdate(request, facilityType, {
+        leg,
+        isDriverChange,
+        previousDriver,
         roomNumber: request.accommodation?.allocatedRoom,
         assignedBy: adminName,
-        vehicle: request.transport?.allocatedVehicle,
-        driver: request.transport?.allocatedDriver,
-        driverPhone: request.transport?.driverPhone,
-      };
-      emailService.sendFacilityUpdateEmail(request, facilityType, details).catch((err) => {
-        console.error('Facility update email notification error:', err.message);
+        vehicle: targetTransport.allocatedVehicle,
+        driver: targetTransport.allocatedDriver,
+        driverPhone: targetTransport.driverPhone,
       });
     }
 
     return res.json({
       success: true,
-      message: shouldNotifyAllotment
-        ? `Updated ${dept} assignment for ${request.guestName}. Email notification sent.`
-        : `Updated ${dept} status for ${request.guestName}.`,
+      message: isDriverChange
+        ? `Updated ${leg} driver details for ${request.guestName}. Email & WhatsApp notifications sent!`
+        : shouldNotifyAllotment
+          ? `Updated ${dept} assignment for ${request.guestName}. Email & WhatsApp notifications sent.`
+          : `Updated ${dept} status for ${request.guestName}.`,
       request,
     });
   } catch (error) {

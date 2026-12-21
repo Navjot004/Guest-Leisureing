@@ -14,6 +14,7 @@ import { AboutPage } from './pages/AboutPage';
 import { GuidelinesPage } from './pages/GuidelinesPage';
 import { GuestDashboardPage } from './pages/GuestDashboardPage';
 import { DepartmentAdminPortal } from './pages/DepartmentAdminPortal';
+import { GateVerifyPage } from './pages/GateVerifyPage';
 import { LockIcon, UserPlusIcon, ShieldIcon } from './components/Icons';
 import { FirstLoginPasswordChangeModal } from './components/FirstLoginPasswordChangeModal';
 import type { User } from './types';
@@ -289,6 +290,16 @@ const AppRoutes: React.FC = () => {
             ) : (
               <Navigate to={getDefaultRouteForUser(currentUser)} replace />
             )
+          }
+        />
+
+        {/* Gate QR Code Verification (accessible to security camera scans & logged-in staff/admins) */}
+        <Route
+          path="/gate-verify"
+          element={
+            <PortalLayout currentUser={currentUser} onLogout={handleLogout}>
+              <GateVerifyPage currentUser={currentUser} token={token} />
+            </PortalLayout>
           }
         />
 

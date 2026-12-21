@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import type { User, GuestRequestItem } from '../types';
+import { IdProofViewerModal } from '../components/IdProofViewerModal';
+import { buildGuestWhatsAppShareUrl } from '../utils/whatsappHelper';
 import {
   BedIcon,
   UtensilsIcon,
@@ -41,7 +43,7 @@ const DEPARTMENTS: Record<DepartmentKey, DepartmentMeta> = {
   catering: {
     key: 'catering',
     title: 'Campus Mess & Canteen Meal Desk',
-    subtitle: 'Hostel mess passes, dietary thali arrangements & dining coupons',
+    subtitle: 'Hostel mess passes & campus dining hall meal coupons',
     icon: <UtensilsIcon size={20} color="#059669" />,
     themeColor: '#059669',
     themeBg: '#ECFDF5',
@@ -50,13 +52,26 @@ const DEPARTMENTS: Record<DepartmentKey, DepartmentMeta> = {
   transport: {
     key: 'transport',
     title: 'Campus Shuttle & Gate Pickup Desk',
-    subtitle: 'University gate-to-department shuttles & station arrival pool',
+    subtitle: 'Arrival pickups, departure drops, driver assignment & driver change tracking',
     icon: <CarIcon size={20} color="#2563EB" />,
     themeColor: '#2563EB',
     themeBg: '#EFF6FF',
     badgeLabel: 'CAMPUS TRANSPORT DESK',
   },
 };
+
+interface InlineState {
+  room: string;
+  notes: string;
+  status: string;
+  vehicle: string;
+  driver: string;
+  driverPhone: string;
+  depVehicle: string;
+  depDriver: string;
+  depDriverPhone: string;
+  depNotes: string;
+}
 
 export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   currentUser,
@@ -67,7 +82,6 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   const location = useLocation();
   const { dept } = useParams<{ dept?: string }>();
 
-  // Lock strictly to the logged-in Department Admin's assigned department
   const resolveDeptKey = (): DepartmentKey => {
     if (currentUser) {
       const userDept = (currentUser.adminDepartment || currentUser.department || '').toLowerCase();
@@ -75,7 +89,6 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
       if (userDept.includes('transport') || userDept.includes('shuttle')) return 'transport';
       return 'accommodation';
     }
-
     const raw = (dept || location.pathname.split('/').pop() || '').toLowerCase();
     if (raw === 'catering' || raw === 'food' || raw === 'dining') return 'catering';
     if (raw === 'transport' || raw === 'shuttle') return 'transport';
@@ -85,21 +98,16 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   const activeDeptKey = resolveDeptKey();
   const activeMeta = DEPARTMENTS[activeDeptKey];
 
-  // Requests state
   const [requests, setRequests] = useState<GuestRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
-
-  // Filters
   const [statusTab, setStatusTab] = useState<'pending' | 'allocated' | 'all'>('pending');
   const [searchTerm, setSearchTerm] = useState('');
-
-  const [inlineAllotments, setInlineAllotments] = useState<
-    Record<string, { room: string; notes: string; status: string; vehicle: string; driver: string; driverPhone: string }>
-  >({});
+  const [inlineAllotments, setInlineAllotments] = useState<Record<string, InlineState>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [viewingIdReq, setViewingIdReq] = useState<GuestRequestItem | null>(null);
+  const [historyOpenMap, setHistoryOpenMap] = useState<Record<string, boolean>>({});
 
-  // Auto redirect department admins if they try to access a desk outside their jurisdiction
   useEffect(() => {
     if (currentUser) {
       const myDept = resolveDeptKey();
@@ -112,25 +120,20 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   }, [dept, currentUser]);
 
   useEffect(() => {
-    if (token) {
-      loadDepartmentData();
-    }
+    if (token) loadDepartmentData();
   }, [activeDeptKey, token]);
 
   const loadDepartmentData = async () => {
     try {
       setLoading(true);
       setFeedback(null);
-
       const reqRes = await fetch(`/api/dept-admin/${activeDeptKey}/requests`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-
       const reqData = await reqRes.json();
       if (reqData.success && Array.isArray(reqData.requests)) {
         setRequests(reqData.requests);
-        // Initialize inline allotment state for all loaded requests
-        const initialMap: Record<string, { room: string; notes: string; status: string; vehicle: string; driver: string; driverPhone: string }> = {};
+        const initialMap: Record<string, InlineState> = {};
         reqData.requests.forEach((r: GuestRequestItem) => {
           initialMap[r._id] = {
             room: r.accommodation?.allocatedRoom || '',
@@ -139,6 +142,10 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
             vehicle: r.transport?.allocatedVehicle || '',
             driver: r.transport?.allocatedDriver || '',
             driverPhone: r.transport?.driverPhone || '',
+            depVehicle: r.transport?.departure?.allocatedVehicle || '',
+            depDriver: r.transport?.departure?.allocatedDriver || '',
+            depDriverPhone: r.transport?.departure?.driverPhone || '',
+            depNotes: r.transport?.departure?.adminNotes || '',
           };
         });
         setInlineAllotments(initialMap);
@@ -152,29 +159,16 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
     }
   };
 
-  const handleUpdateAllocation = async (requestId: string, overrideStatus?: string) => {
+  const handleUpdateAllocation = async (requestId: string, overrideStatus?: string, leg: 'arrival' | 'departure' = 'arrival') => {
+    const busyKey = `${requestId}-${leg}`;
     try {
-      setSavingId(requestId);
+      setSavingId(busyKey);
       const reqItem = requests.find((r) => r._id === requestId);
       if (!reqItem) return;
 
-      const currentForm = inlineAllotments[requestId] || {
-        room: '',
-        notes: '',
-        status: 'allocated',
-        vehicle: '',
-        driver: '',
-        driverPhone: '',
-      };
+      const currentForm = inlineAllotments[requestId];
+      if (!currentForm) return;
       const newStatus = overrideStatus || currentForm.status || 'allocated';
-
-      if (
-        activeDeptKey === 'transport' &&
-        newStatus === 'allocated' &&
-        (!currentForm.vehicle.trim() || !currentForm.driver.trim() || !currentForm.driverPhone.trim())
-      ) {
-        throw new Error('Enter the vehicle number, driver name, and driver phone before approving this request.');
-      }
 
       let assignmentData: Record<string, string> = {};
       if (activeDeptKey === 'accommodation') {
@@ -189,12 +183,21 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
           adminNotes: currentForm.notes,
         };
       } else if (activeDeptKey === 'transport') {
+        const v = leg === 'departure' ? currentForm.depVehicle : currentForm.vehicle;
+        const d = leg === 'departure' ? currentForm.depDriver : currentForm.driver;
+        const p = leg === 'departure' ? currentForm.depDriverPhone : currentForm.driverPhone;
+        const n = leg === 'departure' ? currentForm.depNotes : currentForm.notes;
+
+        if (newStatus === 'allocated' && (!v.trim() || !d.trim() || !p.trim())) {
+          throw new Error(`Enter vehicle number, driver name, and driver phone for ${leg} before saving.`);
+        }
         assignmentData = {
-          allocatedVehicle: currentForm.vehicle,
-          allocatedDriver: currentForm.driver,
-          driverPhone: currentForm.driverPhone,
+          leg,
+          allocatedVehicle: v,
+          allocatedDriver: d,
+          driverPhone: p,
           status: newStatus === 'allocated' ? 'assigned' : newStatus,
-          adminNotes: currentForm.notes,
+          adminNotes: n,
         };
       }
 
@@ -212,10 +215,7 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
         throw new Error(data.message || 'Failed to update record.');
       }
 
-      setFeedback({
-        text: `Updated stay status for ${reqItem.guestName} (${reqItem.referenceCode}) successfully!`,
-        type: 'success',
-      });
+      setFeedback({ text: data.message, type: 'success' });
       loadDepartmentData();
     } catch (err: any) {
       setFeedback({ text: err.message || 'Error updating status.', type: 'error' });
@@ -224,16 +224,30 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
     }
   };
 
-  // Filter requests based on status tab and search
+  const getTransportOverallStatus = (r: GuestRequestItem): 'pending' | 'allocated' | 'completed' | 'cancelled' => {
+    const arrPending = r.transport?.selected && (r.transport.status || 'pending') === 'pending';
+    const depPending = r.transport?.departure?.selected && (r.transport.departure.status || 'pending') === 'pending';
+    if (arrPending || depPending) return 'pending';
+
+    const arrActive = r.transport?.selected && ['assigned', 'in_transit'].includes(r.transport.status || '');
+    const depActive = r.transport?.departure?.selected && ['assigned', 'in_transit'].includes(r.transport.departure.status || '');
+    if (arrActive || depActive) return 'allocated';
+
+    const arrDone = r.transport?.selected && r.transport.status === 'completed';
+    const depDone = r.transport?.departure?.selected && r.transport.departure.status === 'completed';
+    if (arrDone || depDone) return 'completed';
+
+    return 'cancelled';
+  };
+
   const filteredRequests = requests.filter((r) => {
     let currentStatus = 'pending';
     if (activeDeptKey === 'accommodation') {
       currentStatus = r.accommodation?.status || 'pending';
     } else if (activeDeptKey === 'catering') {
-      currentStatus = r.food?.cateringStatus === 'arranged' ? 'allocated' : (r.food?.cateringStatus || 'pending');
-    } else if (activeDeptKey === 'transport') {
-      const tStatus = r.transport?.status || 'pending';
-      currentStatus = tStatus === 'assigned' || tStatus === 'in_transit' ? 'allocated' : tStatus;
+      currentStatus = r.food?.cateringStatus === 'arranged' ? 'allocated' : r.food?.cateringStatus || 'pending';
+    } else {
+      currentStatus = getTransportOverallStatus(r);
     }
 
     if (statusTab === 'pending' && currentStatus !== 'pending') return false;
@@ -254,13 +268,14 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   const pendingCount = requests.filter((r) => {
     if (activeDeptKey === 'accommodation') return (r.accommodation?.status || 'pending') === 'pending';
     if (activeDeptKey === 'catering') return (r.food?.cateringStatus || 'pending') === 'pending';
-    return (r.transport?.status || 'pending') === 'pending';
+    return getTransportOverallStatus(r) === 'pending';
   }).length;
 
   const allocatedCount = requests.filter((r) => {
     if (activeDeptKey === 'accommodation') return r.accommodation?.status === 'allocated' || r.accommodation?.status === 'completed';
     if (activeDeptKey === 'catering') return r.food?.cateringStatus === 'arranged' || r.food?.cateringStatus === 'completed';
-    return ['assigned', 'in_transit', 'completed'].includes(r.transport?.status || '');
+    const st = getTransportOverallStatus(r);
+    return st === 'allocated' || st === 'completed';
   }).length;
 
   const csvCell = (val: string | number | undefined) => `"${String(val ?? '').replace(/"/g, '""')}"`;
@@ -268,11 +283,10 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   const handleExportCSV = () => {
     let headers: string[] = [];
     let rows: string[][] = [];
-
-    const baseHeaders = ['Ref Code', 'Guest Name', 'Email', 'Phone', 'Visitor Category', 'Host Dept / Purpose'];
+    const baseHeaders = ['Ref Code', 'Guest Name', 'Email', 'Phone', 'Visitor Category', 'Host Dept / Purpose', 'ID Proof'];
 
     if (activeDeptKey === 'accommodation') {
-      headers = [...baseHeaders, 'Check-In', 'Check-Out', 'Room Type', 'Guests', 'Allotted Room', 'Status', 'Notes'];
+      headers = [...baseHeaders, 'Check-In', 'Check-Out', 'Guests', 'Gender', 'Allotted Room', 'Status', 'Notes'];
       rows = filteredRequests.map((r) => [
         csvCell(r.referenceCode),
         csvCell(r.guestName),
@@ -280,16 +294,17 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
         csvCell(r.guestPhone),
         csvCell(r.designation || 'Visitor'),
         csvCell(r.hostDepartment ? `${r.hostDepartment}: ${r.purposeOfVisit || ''}` : r.purposeOfVisit),
+        csvCell(r.idProof?.idType ? `${r.idProof.idType}${r.idProof.uploaded ? ' (Uploaded)' : ''}` : 'N/A'),
         csvCell(r.accommodation?.checkInDate),
         csvCell(r.accommodation?.checkOutDate),
-        csvCell(r.accommodation?.roomType || 'Faculty Transit Room'),
         csvCell(r.accommodation?.guestsCount || 1),
+        csvCell(r.accommodation?.gender || 'N/A'),
         csvCell(r.accommodation?.allocatedRoom || 'Unassigned'),
         csvCell(r.accommodation?.status || 'pending'),
         csvCell(r.accommodation?.adminNotes),
       ]);
     } else if (activeDeptKey === 'catering') {
-      headers = [...baseHeaders, 'Visit Date', 'Dietary Preference', 'Meals Required', 'Dietary Remarks', 'Catering Status', 'Mess Coupon / Notes'];
+      headers = [...baseHeaders, 'Visit Date', 'Meals Required', 'Catering Status', 'Mess Coupon / Notes'];
       rows = filteredRequests.map((r) => [
         csvCell(r.referenceCode),
         csvCell(r.guestName),
@@ -297,15 +312,29 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
         csvCell(r.guestPhone),
         csvCell(r.designation || 'Visitor'),
         csvCell(r.hostDepartment ? `${r.hostDepartment}: ${r.purposeOfVisit || ''}` : r.purposeOfVisit),
+        csvCell(r.idProof?.idType || 'N/A'),
         csvCell(r.visitDate || r.accommodation?.checkInDate),
-        csvCell(r.food?.dietaryPreference || 'Vegetarian (Mess Thali)'),
         csvCell((r.food?.mealsRequired || []).join(' | ')),
-        csvCell(r.food?.specialDietaryNotes),
         csvCell(r.food?.cateringStatus || 'pending'),
         csvCell(r.food?.adminNotes),
       ]);
     } else {
-      headers = [...baseHeaders, 'Pickup Location', 'Pickup Date/Time', 'Travel Details', 'Vehicle No.', 'Driver Name', 'Driver Phone', 'Status'];
+      headers = [
+        ...baseHeaders,
+        'Arr Mode',
+        'Arr Pickup',
+        'Arr Time',
+        'Arr Vehicle',
+        'Arr Driver',
+        'Arr Driver Phone',
+        'Arr Status',
+        'Dep Drop',
+        'Dep Time',
+        'Dep Vehicle',
+        'Dep Driver',
+        'Dep Driver Phone',
+        'Dep Status',
+      ];
       rows = filteredRequests.map((r) => [
         csvCell(r.referenceCode),
         csvCell(r.guestName),
@@ -313,13 +342,20 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
         csvCell(r.guestPhone),
         csvCell(r.designation || 'Visitor'),
         csvCell(r.hostDepartment ? `${r.hostDepartment}: ${r.purposeOfVisit || ''}` : r.purposeOfVisit),
-        csvCell(r.transport?.pickupLocation || 'University Main Gate'),
-        csvCell(r.transport?.pickupDateTime),
-        csvCell(r.transport?.specialRequests),
-        csvCell(r.transport?.allocatedVehicle || 'Unassigned'),
+        csvCell(r.idProof?.idType || 'N/A'),
+        csvCell(r.transport?.modeOfTransport),
+        csvCell(r.transport?.selected ? r.transport.pickupLocation : 'N/A'),
+        csvCell(r.transport?.selected ? r.transport.pickupDateTime : 'N/A'),
+        csvCell(r.transport?.allocatedVehicle),
         csvCell(r.transport?.allocatedDriver),
         csvCell(r.transport?.driverPhone),
-        csvCell(r.transport?.status || 'pending'),
+        csvCell(r.transport?.selected ? r.transport.status : 'N/A'),
+        csvCell(r.transport?.departure?.selected ? r.transport.departure.dropLocation : 'N/A'),
+        csvCell(r.transport?.departure?.selected ? r.transport.departure.departureDateTime : 'N/A'),
+        csvCell(r.transport?.departure?.allocatedVehicle),
+        csvCell(r.transport?.departure?.allocatedDriver),
+        csvCell(r.transport?.departure?.driverPhone),
+        csvCell(r.transport?.departure?.selected ? r.transport.departure.status : 'N/A'),
       ]);
     }
 
@@ -337,22 +373,10 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
   return (
     <div style={{ background: 'var(--canvas)', minHeight: '100vh', padding: '1.5rem 1rem' }}>
       <div style={{ maxWidth: '1180px', margin: '0 auto' }}>
-        {/* Top Header Card */}
         <div className="uni-card" style={{ marginBottom: '1.25rem', padding: '1.25rem 1.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div
-                style={{
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '8px',
-                  background: activeMeta.themeBg,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  border: `1px solid ${activeMeta.themeColor}33`,
-                }}
-              >
+              <div style={{ width: '44px', height: '44px', borderRadius: '8px', background: activeMeta.themeBg, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${activeMeta.themeColor}33` }}>
                 {activeMeta.icon}
               </div>
               <div>
@@ -368,118 +392,52 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
               </div>
             </div>
 
-            {/* Operator Actions */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary"
-                onClick={loadDepartmentData}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
+              <button type="button" className="btn btn-sm btn-secondary" onClick={() => navigate('/gate-verify')}>
+                📱 Gate QR Verify
+              </button>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={loadDepartmentData} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                 <RefreshIcon size={14} />
                 <span>Refresh</span>
               </button>
-
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary"
-                onClick={onLogout}
-              >
-                Sign Out
-              </button>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={onLogout}>Sign Out</button>
             </div>
           </div>
 
-          {/* Assigned Department Desk Indicator (Role is Role isolation) */}
-          <div
-            style={{
-              marginTop: '1.25rem',
-              paddingTop: '0.875rem',
-              borderTop: '1px solid #E2E8F0',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '12px',
-            }}
-          >
+          <div style={{ marginTop: '1.25rem', paddingTop: '0.875rem', borderTop: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={{ fontSize: '0.75rem', color: '#64748B' }}>Assigned Department Desk:</span>
               <strong style={{ fontSize: '0.8125rem', color: '#1E3A8A' }}>{activeMeta.title}</strong>
             </div>
-
             <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
               Logged in: <strong>{currentUser?.name || 'Staff Member'}</strong> ({currentUser?.email})
             </div>
           </div>
         </div>
 
-        {/* Feedback message */}
         {feedback && (
-          <div
-            style={{
-              padding: '12px 16px',
-              borderRadius: '6px',
-              background: feedback.type === 'error' ? '#FEF2F2' : '#ECFDF5',
-              color: feedback.type === 'error' ? '#991B1B' : '#065F46',
-              border: `1px solid ${feedback.type === 'error' ? '#FECACA' : '#A7F3D0'}`,
-              marginBottom: '1rem',
-              fontSize: '0.875rem',
-            }}
-          >
+          <div style={{ padding: '12px 16px', borderRadius: '6px', background: feedback.type === 'error' ? '#FEF2F2' : '#ECFDF5', color: feedback.type === 'error' ? '#991B1B' : '#065F46', border: `1px solid ${feedback.type === 'error' ? '#FECACA' : '#A7F3D0'}`, marginBottom: '1rem', fontSize: '0.875rem' }}>
             {feedback.text}
           </div>
         )}
 
-        {/* Control Bar: Status Tabs & Search */}
         <div className="uni-card" style={{ marginBottom: '1.25rem', padding: '10px 16px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className={`uni-tab-btn ${statusTab === 'pending' ? 'active' : ''}`}
-                onClick={() => setStatusTab('pending')}
-                style={{ padding: '6px 14px', fontSize: '0.8125rem' }}
-              >
+              <button type="button" className={`uni-tab-btn ${statusTab === 'pending' ? 'active' : ''}`} onClick={() => setStatusTab('pending')} style={{ padding: '6px 14px', fontSize: '0.8125rem' }}>
                 <span>🟡 Pending Action ({pendingCount})</span>
               </button>
-
-              <button
-                type="button"
-                className={`uni-tab-btn ${statusTab === 'allocated' ? 'active' : ''}`}
-                onClick={() => setStatusTab('allocated')}
-                style={{ padding: '6px 14px', fontSize: '0.8125rem' }}
-              >
-                <span>🟢 Allotted & Active ({allocatedCount})</span>
+              <button type="button" className={`uni-tab-btn ${statusTab === 'allocated' ? 'active' : ''}`} onClick={() => setStatusTab('allocated')} style={{ padding: '6px 14px', fontSize: '0.8125rem' }}>
+                <span>🟢 Allotted &amp; Active ({allocatedCount})</span>
               </button>
-
-              <button
-                type="button"
-                className={`uni-tab-btn ${statusTab === 'all' ? 'active' : ''}`}
-                onClick={() => setStatusTab('all')}
-                style={{ padding: '6px 14px', fontSize: '0.8125rem' }}
-              >
+              <button type="button" className={`uni-tab-btn ${statusTab === 'all' ? 'active' : ''}`} onClick={() => setStatusTab('all')} style={{ padding: '6px 14px', fontSize: '0.8125rem' }}>
                 <span>All Applications ({requests.length})</span>
               </button>
             </div>
 
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              <input
-                type="text"
-                className="input-text"
-                placeholder="Search guest, code, department..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                style={{ height: '34px', width: '240px', fontSize: '0.8125rem' }}
-              />
-
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary"
-                onClick={handleExportCSV}
-                title="Export applications as CSV"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
+              <input type="text" className="input-text" placeholder="Search guest, code, department..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ height: '34px', width: '240px', fontSize: '0.8125rem' }} />
+              <button type="button" className="btn btn-sm btn-secondary" onClick={handleExportCSV} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                 <FileSpreadsheetIcon size={14} />
                 <span>Export</span>
               </button>
@@ -487,7 +445,6 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
           </div>
         </div>
 
-        {/* Request List */}
         {loading ? (
           <div className="uni-card" style={{ padding: '3rem', textAlign: 'center', color: '#64748B' }}>
             <RefreshIcon size={24} />
@@ -495,62 +452,39 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
           </div>
         ) : filteredRequests.length === 0 ? (
           <div className="uni-card" style={{ padding: '3rem', textAlign: 'center', color: '#64748B' }}>
-            <div style={{ fontSize: '1.1rem', fontWeight: 600, color: '#0F172A', marginBottom: '4px' }}>
-              No requests found in this view
-            </div>
+            <div style={{ fontSize: '1.1rem', fontWeight: 600, color: '#0F172A', marginBottom: '4px' }}>No requests found in this view</div>
             <p style={{ fontSize: '0.8125rem', margin: 0 }}>
-              {statusTab === 'pending'
-                ? 'All incoming requests for this desk have been processed! Great job.'
-                : 'Try clearing your search query or switching tabs.'}
+              {statusTab === 'pending' ? 'All incoming requests for this desk have been processed!' : 'Try clearing your search query or switching tabs.'}
             </p>
           </div>
         ) : (
           <div>
             {filteredRequests.map((r) => {
               const currentInline = inlineAllotments[r._id] || {
-                room: '',
-                notes: '',
-                status: 'pending',
-                vehicle: '',
-                driver: '',
-                driverPhone: '',
+                room: '', notes: '', status: 'pending', vehicle: '', driver: '', driverPhone: '',
+                depVehicle: '', depDriver: '', depDriverPhone: '', depNotes: '',
               };
               const departmentStatus =
                 activeDeptKey === 'accommodation'
                   ? r.accommodation?.status || 'pending'
                   : activeDeptKey === 'catering'
                     ? r.food?.cateringStatus || 'pending'
-                    : r.transport?.status || 'pending';
+                    : getTransportOverallStatus(r);
               const isCompleted = departmentStatus === 'completed';
               const isCancelled = departmentStatus === 'cancelled';
-              const isAllocated =
-                activeDeptKey === 'accommodation'
-                  ? r.accommodation?.status === 'allocated' || r.accommodation?.status === 'completed'
-                  : activeDeptKey === 'catering'
-                  ? r.food?.cateringStatus === 'arranged' || r.food?.cateringStatus === 'completed'
-                  : r.transport?.status === 'assigned' ||
-                    r.transport?.status === 'in_transit' ||
-                    r.transport?.status === 'completed';
+              const isAllocated = departmentStatus === 'allocated' || isCompleted;
+
+              const arrAssigned = Boolean(r.transport?.allocatedDriver || r.transport?.allocatedVehicle);
+              const depAssigned = Boolean(r.transport?.departure?.allocatedDriver || r.transport?.departure?.allocatedVehicle);
+              const driverHistory = r.transport?.driverHistory || [];
 
               return (
                 <div key={r._id} className="dept-request-card">
-                  {/* Top Bar of Request */}
                   <div className="dept-request-top">
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '1rem', fontWeight: 700, color: '#0F172A' }}>
-                          {r.guestName}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: '0.75rem',
-                            fontWeight: 600,
-                            padding: '2px 8px',
-                            borderRadius: '4px',
-                            background: '#EFF6FF',
-                            color: '#1E3A8A',
-                          }}
-                        >
+                        <span style={{ fontSize: '1rem', fontWeight: 700, color: '#0F172A' }}>{r.guestName}</span>
+                        <span style={{ fontSize: '0.75rem', fontWeight: 600, padding: '2px 8px', borderRadius: '4px', background: '#EFF6FF', color: '#1E3A8A' }}>
                           {r.designation || 'Academic Visitor'}
                         </span>
                         <span style={{ fontSize: '0.75rem', color: '#64748B' }}>
@@ -563,35 +497,31 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
                       </div>
                     </div>
 
-                    <div>
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          padding: '4px 10px',
-                          borderRadius: '12px',
-                          fontSize: '0.75rem',
-                          fontWeight: 700,
-                          background: isCancelled ? '#FEF2F2' : isAllocated ? '#ECFDF5' : '#FEF3C7',
-                          color: isCancelled ? '#991B1B' : isAllocated ? '#065F46' : '#92400E',
-                        }}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      {r.idProof?.uploaded && (
+                        <button type="button" className="btn btn-xs btn-secondary" onClick={() => setViewingIdReq(r)}>
+                          🪪 View ID
+                        </button>
+                      )}
+                      <a
+                        href={buildGuestWhatsAppShareUrl(r)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-xs btn-secondary"
+                        style={{ textDecoration: 'none', color: '#166534', borderColor: '#86EFAC' }}
                       >
-                        {isCancelled
-                          ? 'Declined'
-                          : isCompleted
-                            ? 'Completed'
-                            : isAllocated
-                              ? '✓ Allotted & Approved'
-                              : '🟡 Awaiting Allocation'}
+                        💬 WhatsApp
+                      </a>
+                      <span style={{ display: 'inline-block', padding: '4px 10px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 700, background: isCancelled ? '#FEF2F2' : isAllocated ? '#ECFDF5' : '#FEF3C7', color: isCancelled ? '#991B1B' : isAllocated ? '#065F46' : '#92400E' }}>
+                        {isCancelled ? 'Declined' : isCompleted ? 'Completed' : isAllocated ? '✓ Allotted' : '🟡 Pending'}
                       </span>
                     </div>
                   </div>
 
-                  {/* Purpose & Schedule Meta */}
+                  {/* Meta Grid */}
                   <div className="dept-request-meta-grid">
                     <div>
-                      <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
-                        Host Dept & Purpose
-                      </div>
+                      <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>Host Dept &amp; Purpose</div>
                       {r.hostDepartment && (
                         <div style={{ fontSize: '0.75rem', color: '#1E3A8A', fontWeight: 600, marginTop: '2px' }}>
                           {r.hostDepartment}{r.hostFacultyRef ? ` • Ref: ${r.hostFacultyRef}` : ''}
@@ -605,51 +535,31 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
                     {activeDeptKey === 'accommodation' ? (
                       <>
                         <div>
-                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
-                            Stay Schedule
-                          </div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>Stay Schedule</div>
                           <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#0F172A', marginTop: '2px' }}>
                             {r.accommodation?.checkInDate || 'TBD'} to {r.accommodation?.checkOutDate || 'TBD'}
                           </div>
-                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
-                            {r.accommodation?.guestsCount || 1} Guest(s)
+                          <div style={{ fontSize: '0.75rem', color: '#1E3A8A', fontWeight: 600 }}>
+                            {r.accommodation?.guestsCount || 1} Guest(s) • Gender: {r.accommodation?.gender || 'Not specified'}
                           </div>
                         </div>
-
                         <div>
-                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
-                            Requested Lodging
-                          </div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>Lodging Remarks</div>
                           <div style={{ fontSize: '0.8125rem', color: '#0F172A', marginTop: '2px' }}>
-                            🛏️ {r.accommodation?.roomType || 'On-Campus Lodging'}
+                            {r.accommodation?.specialRequests || 'Standard transit accommodation'}
                           </div>
-                          {r.accommodation?.specialRequests && (
-                            <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '2px' }}>
-                              Note: {r.accommodation.specialRequests}
-                            </div>
-                          )}
                         </div>
                       </>
                     ) : activeDeptKey === 'catering' ? (
                       <>
                         <div>
-                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
-                            Visit Date & Dietary Preference
-                          </div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>Visit Date</div>
                           <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#0F172A', marginTop: '2px' }}>
-                            {r.visitDate || r.accommodation?.checkInDate || 'TBD'} • {r.food?.dietaryPreference || 'Vegetarian (Mess Thali)'}
+                            {r.visitDate || r.accommodation?.checkInDate || 'TBD'}
                           </div>
-                          {r.food?.specialDietaryNotes && (
-                            <div style={{ fontSize: '0.75rem', color: '#64748B', marginTop: '2px' }}>
-                              Remarks: {r.food.specialDietaryNotes}
-                            </div>
-                          )}
                         </div>
-
                         <div>
-                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
-                            Mess Meals Requested
-                          </div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>Mess Meals Requested</div>
                           <div style={{ fontSize: '0.8125rem', color: '#059669', fontWeight: 600, marginTop: '2px' }}>
                             🍽️ {(r.food?.mealsRequired || []).join(', ') || 'Daily Mess Meals'}
                           </div>
@@ -658,200 +568,201 @@ export const DepartmentAdminPortal: React.FC<DepartmentAdminPortalProps> = ({
                     ) : (
                       <>
                         <div>
-                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
-                            Pickup & Arrival Schedule
-                          </div>
-                          <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#0F172A', marginTop: '2px' }}>
-                            {r.transport?.pickupLocation || 'University Main Gate'}
-                          </div>
-                          <div style={{ fontSize: '0.75rem', color: '#64748B' }}>
-                            Time: {r.transport?.pickupDateTime || r.visitDate || 'TBD'} • Drop: {r.transport?.dropLocation || 'Campus'}
-                          </div>
-                        </div>
-
-                        <div>
-                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>
-                            Shuttle & Travel Info
-                          </div>
-                          <div style={{ fontSize: '0.8125rem', color: '#1E3A8A', fontWeight: 600, marginTop: '2px' }}>
-                            🚗 {r.transport?.vehiclePreference || 'Campus Shuttle'} ({r.transport?.passengers || 1} pax)
-                          </div>
-                          {r.transport?.specialRequests && (
-                            <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '2px' }}>
-                              Train/Flight/Bus: {r.transport.specialRequests}
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>Arrival Info</div>
+                          {r.transport?.selected ? (
+                            <div style={{ fontSize: '0.8rem', color: '#0F172A', marginTop: '2px' }}>
+                              <strong>{r.transport.modeOfTransport || 'Mode N/A'}</strong> • {r.transport.pickupLocation || 'Main Gate'}
+                              <div style={{ fontSize: '0.74rem', color: '#64748B' }}>Time: {r.transport.pickupDateTime || 'TBD'}</div>
+                              {r.transport.specialRequests && (
+                                <div style={{ fontSize: '0.74rem', color: '#475569' }}>Details: {r.transport.specialRequests}</div>
+                              )}
                             </div>
+                          ) : (
+                            <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>Own conveyance</div>
+                          )}
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '0.6875rem', color: '#64748B', textTransform: 'uppercase', fontWeight: 600 }}>Departure Info</div>
+                          {r.transport?.departure?.selected ? (
+                            <div style={{ fontSize: '0.8rem', color: '#0F172A', marginTop: '2px' }}>
+                              <strong>{r.transport.departure.modeOfTransport || 'Mode N/A'}</strong> → {r.transport.departure.dropLocation}
+                              <div style={{ fontSize: '0.74rem', color: '#64748B' }}>
+                                From: {r.transport.departure.pickupLocation || 'Campus'} • {r.transport.departure.departureDateTime || 'TBD'}
+                              </div>
+                              {r.transport.departure.specialRequests && (
+                                <div style={{ fontSize: '0.74rem', color: '#475569' }}>Details: {r.transport.departure.specialRequests}</div>
+                              )}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>Not requested</div>
                           )}
                         </div>
                       </>
                     )}
                   </div>
 
-                  {/* Inline Caretaker Allocation Controls */}
-                  <div className="dept-quick-actions">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: 1 }}>
-                      {activeDeptKey === 'accommodation' ? (
-                        <>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>
-                              Allot Room:
-                            </label>
-                            <input
-                              type="text"
-                              className="input-text"
-                              placeholder="e.g. Hostel-3 Room 104 / Transit Block A Room 2"
-                              value={currentInline.room}
-                              onChange={(e) =>
-                                setInlineAllotments({
-                                  ...inlineAllotments,
-                                  [r._id]: { ...currentInline, room: e.target.value },
-                                })
-                              }
-                              style={{ width: '260px', height: '32px', fontSize: '0.8125rem' }}
-                            />
+                  {/* Allocation Controls */}
+                  {activeDeptKey === 'transport' ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '10px' }}>
+                      {/* ARRIVAL LEG */}
+                      {r.transport?.selected && (
+                        <div className="dept-quick-actions" style={{ margin: 0, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: 1 }}>
+                            <span style={{ fontSize: '0.78rem', color: '#1E3A8A', fontWeight: 700, minWidth: '82px' }}>
+                              🚗 ARRIVAL:
+                            </span>
+                            <input type="text" className="input-text" placeholder="Vehicle No." value={currentInline.vehicle} onChange={(e) => setInlineAllotments({ ...inlineAllotments, [r._id]: { ...currentInline, vehicle: e.target.value } })} style={{ width: '130px', height: '32px', fontSize: '0.8rem' }} />
+                            <input type="text" className="input-text" placeholder="Driver Name" value={currentInline.driver} onChange={(e) => setInlineAllotments({ ...inlineAllotments, [r._id]: { ...currentInline, driver: e.target.value } })} style={{ width: '140px', height: '32px', fontSize: '0.8rem' }} />
+                            <input type="tel" className="input-text" placeholder="Driver Phone" value={currentInline.driverPhone} onChange={(e) => setInlineAllotments({ ...inlineAllotments, [r._id]: { ...currentInline, driverPhone: e.target.value } })} style={{ width: '135px', height: '32px', fontSize: '0.8rem' }} />
                           </div>
-
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <label style={{ fontSize: '0.75rem', color: '#64748B', whiteSpace: 'nowrap' }}>
-                              Caretaker Note:
-                            </label>
-                            <input
-                              type="text"
-                              className="input-text"
-                              placeholder="Key issued / ground floor"
-                              value={currentInline.notes}
-                              onChange={(e) =>
-                                setInlineAllotments({
-                                  ...inlineAllotments,
-                                  [r._id]: { ...currentInline, notes: e.target.value },
-                                })
-                              }
-                              style={{ width: '180px', height: '32px', fontSize: '0.8125rem' }}
-                            />
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            <button type="button" className="btn btn-sm btn-primary" disabled={savingId === `${r._id}-arrival`} onClick={() => handleUpdateAllocation(r._id, 'allocated', 'arrival')}>
+                              <CheckIcon size={13} />
+                              <span>{savingId === `${r._id}-arrival` ? 'Saving...' : arrAssigned ? 'Change Driver Details' : 'Assign Arrival Driver'}</span>
+                            </button>
+                            {arrAssigned && r.transport.status !== 'completed' && (
+                              <button type="button" className="btn btn-sm btn-secondary" onClick={() => handleUpdateAllocation(r._id, 'completed', 'arrival')}>
+                                Complete
+                              </button>
+                            )}
                           </div>
-                        </>
-                      ) : activeDeptKey === 'catering' ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <span style={{ fontSize: '0.8125rem', color: '#059669', fontWeight: 600 }}>
-                            Mess Slip: {r.food?.dietaryPreference || 'Hostel Mess Thali'}
-                          </span>
-                          <input
-                            type="text"
-                            className="input-text"
-                            placeholder="Mess Token / Coupon No."
-                            value={currentInline.notes}
-                            onChange={(e) =>
-                              setInlineAllotments({
-                                ...inlineAllotments,
-                                [r._id]: { ...currentInline, notes: e.target.value },
-                              })
-                            }
-                            style={{ width: '220px', height: '32px', fontSize: '0.8125rem' }}
-                          />
                         </div>
-                      ) : (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: '0.8125rem', color: '#1E3A8A', fontWeight: 600 }}>
-                            Pickup: {r.transport?.pickupLocation || 'University Main Gate'} ({r.transport?.pickupDateTime || 'TBD'})
-                          </span>
-                          <input
-                            type="text"
-                            className="input-text"
-                            aria-label="Vehicle number"
-                            placeholder="Vehicle No."
-                            value={currentInline.vehicle}
-                            onChange={(e) =>
-                              setInlineAllotments({
-                                ...inlineAllotments,
-                                [r._id]: { ...currentInline, vehicle: e.target.value },
-                              })
-                            }
-                            style={{ width: '120px', height: '32px', fontSize: '0.8125rem' }}
-                          />
-                          <input
-                            type="text"
-                            className="input-text"
-                            aria-label="Driver name"
-                            placeholder="Driver Name"
-                            value={currentInline.driver}
-                            onChange={(e) =>
-                              setInlineAllotments({
-                                ...inlineAllotments,
-                                [r._id]: { ...currentInline, driver: e.target.value },
-                              })
-                            }
-                            style={{ width: '140px', height: '32px', fontSize: '0.8125rem' }}
-                          />
-                          <input
-                            type="tel"
-                            className="input-text"
-                            aria-label="Driver phone"
-                            placeholder="Driver Phone"
-                            value={currentInline.driverPhone}
-                            onChange={(e) =>
-                              setInlineAllotments({
-                                ...inlineAllotments,
-                                [r._id]: { ...currentInline, driverPhone: e.target.value },
-                              })
-                            }
-                            style={{ width: '140px', height: '32px', fontSize: '0.8125rem' }}
-                          />
+                      )}
+
+                      {/* DEPARTURE LEG */}
+                      {r.transport?.departure?.selected && (
+                        <div className="dept-quick-actions" style={{ margin: 0, flexWrap: 'wrap', background: '#F0F9FF', borderColor: '#BAE6FD' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: 1 }}>
+                            <span style={{ fontSize: '0.78rem', color: '#0369A1', fontWeight: 700, minWidth: '82px' }}>
+                              🏁 DEPARTURE:
+                            </span>
+                            <input type="text" className="input-text" placeholder="Vehicle No." value={currentInline.depVehicle} onChange={(e) => setInlineAllotments({ ...inlineAllotments, [r._id]: { ...currentInline, depVehicle: e.target.value } })} style={{ width: '130px', height: '32px', fontSize: '0.8rem' }} />
+                            <input type="text" className="input-text" placeholder="Driver Name" value={currentInline.depDriver} onChange={(e) => setInlineAllotments({ ...inlineAllotments, [r._id]: { ...currentInline, depDriver: e.target.value } })} style={{ width: '140px', height: '32px', fontSize: '0.8rem' }} />
+                            <input type="tel" className="input-text" placeholder="Driver Phone" value={currentInline.depDriverPhone} onChange={(e) => setInlineAllotments({ ...inlineAllotments, [r._id]: { ...currentInline, depDriverPhone: e.target.value } })} style={{ width: '135px', height: '32px', fontSize: '0.8rem' }} />
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            {r.transport?.selected && currentInline.driver && (
+                              <button
+                                type="button"
+                                className="btn btn-xs btn-secondary"
+                                onClick={() =>
+                                  setInlineAllotments({
+                                    ...inlineAllotments,
+                                    [r._id]: {
+                                      ...currentInline,
+                                      depVehicle: currentInline.vehicle,
+                                      depDriver: currentInline.driver,
+                                      depDriverPhone: currentInline.driverPhone,
+                                    },
+                                  })
+                                }
+                              >
+                                Copy Arrival Driver
+                              </button>
+                            )}
+                            <button type="button" className="btn btn-sm btn-primary" disabled={savingId === `${r._id}-departure`} onClick={() => handleUpdateAllocation(r._id, 'allocated', 'departure')}>
+                              <CheckIcon size={13} />
+                              <span>{savingId === `${r._id}-departure` ? 'Saving...' : depAssigned ? 'Change Departure Driver' : 'Assign Departure Driver'}</span>
+                            </button>
+                            {depAssigned && r.transport.departure.status !== 'completed' && (
+                              <button type="button" className="btn btn-sm btn-secondary" onClick={() => handleUpdateAllocation(r._id, 'completed', 'departure')}>
+                                Complete
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Driver Change History */}
+                      {driverHistory.length > 0 && (
+                        <div style={{ fontSize: '0.75rem', padding: '0 4px' }}>
+                          <button
+                            type="button"
+                            onClick={() => setHistoryOpenMap((m) => ({ ...m, [r._id]: !m[r._id] }))}
+                            style={{ background: 'none', border: 'none', color: '#1E3A8A', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                          >
+                            {historyOpenMap[r._id] ? '▾ Hide' : '▸ View'} Driver Change History ({driverHistory.length})
+                          </button>
+                          {historyOpenMap[r._id] && (
+                            <div style={{ marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '4px', padding: '8px 10px', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '6px' }}>
+                              {driverHistory.map((h, i) => (
+                                <div key={i} style={{ color: '#92400E' }}>
+                                  <strong>[{h.leg.toUpperCase()}]</strong> Previous: {h.driver || 'N/A'} ({h.driverPhone || 'N/A'}) • {h.vehicle || 'N/A'} — changed by {h.changedBy || 'Officer'} on {h.changedAt ? new Date(h.changedAt).toLocaleString() : 'N/A'}
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
+                  ) : (
+                    <div className="dept-quick-actions">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: 1 }}>
+                        {activeDeptKey === 'accommodation' ? (
+                          <>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>Allot Room:</label>
+                              <input type="text" className="input-text" placeholder="e.g. Hostel-3 Room 104" value={currentInline.room} onChange={(e) => setInlineAllotments({ ...inlineAllotments, [r._id]: { ...currentInline, room: e.target.value } })} style={{ width: '240px', height: '32px', fontSize: '0.8125rem' }} />
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <label style={{ fontSize: '0.75rem', color: '#64748B', whiteSpace: 'nowrap' }}>Caretaker Note:</label>
+                              <input type="text" className="input-text" placeholder="Key issued / ground floor" value={currentInline.notes} onChange={(e) => setInlineAllotments({ ...inlineAllotments, [r._id]: { ...currentInline, notes: e.target.value } })} style={{ width: '180px', height: '32px', fontSize: '0.8125rem' }} />
+                            </div>
+                          </>
+                        ) : (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <span style={{ fontSize: '0.8125rem', color: '#059669', fontWeight: 600 }}>
+                              Mess Coupon: {(r.food?.mealsRequired || []).join(', ') || 'Meals'}
+                            </span>
+                            <input type="text" className="input-text" placeholder="Mess Token / Coupon No." value={currentInline.notes} onChange={(e) => setInlineAllotments({ ...inlineAllotments, [r._id]: { ...currentInline, notes: e.target.value } })} style={{ width: '220px', height: '32px', fontSize: '0.8125rem' }} />
+                          </div>
+                        )}
+                      </div>
 
-                    {/* Action Buttons */}
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        disabled={savingId === r._id}
-                        onClick={() => handleUpdateAllocation(r._id, 'allocated')}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                      >
-                        <CheckIcon size={13} />
-                        <span>
-                          {savingId === r._id
-                            ? 'Saving...'
-                            : isAllocated
-                              ? 'Update Assignment'
-                              : activeDeptKey === 'catering'
-                                ? 'Approve & Arrange Meals'
-                                : activeDeptKey === 'transport'
-                                  ? 'Approve & Assign Vehicle'
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button type="button" className="btn btn-sm btn-primary" disabled={savingId === `${r._id}-arrival`} onClick={() => handleUpdateAllocation(r._id, 'allocated', 'arrival')} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <CheckIcon size={13} />
+                          <span>
+                            {savingId === `${r._id}-arrival`
+                              ? 'Saving...'
+                              : isAllocated
+                                ? 'Update Assignment'
+                                : activeDeptKey === 'catering'
+                                  ? 'Approve & Arrange Meals'
                                   : 'Approve & Allot Room'}
-                        </span>
-                      </button>
-
-                      {isAllocated && !isCompleted && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-secondary"
-                          disabled={savingId === r._id}
-                          onClick={() => handleUpdateAllocation(r._id, 'completed')}
-                        >
-                          {activeDeptKey === 'accommodation' ? 'Mark Check-Out' : 'Mark Completed'}
+                          </span>
                         </button>
-                      )}
 
-                      {departmentStatus === 'pending' && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-secondary"
-                          disabled={savingId === r._id}
-                          onClick={() => handleUpdateAllocation(r._id, 'cancelled')}
-                          style={{ color: '#991B1B' }}
-                        >
-                          Decline
-                        </button>
-                      )}
+                        {isAllocated && !isCompleted && (
+                          <button type="button" className="btn btn-sm btn-secondary" disabled={savingId === `${r._id}-arrival`} onClick={() => handleUpdateAllocation(r._id, 'completed', 'arrival')}>
+                            {activeDeptKey === 'accommodation' ? 'Mark Check-Out' : 'Mark Completed'}
+                          </button>
+                        )}
+
+                        {departmentStatus === 'pending' && (
+                          <button type="button" className="btn btn-sm btn-secondary" disabled={savingId === `${r._id}-arrival`} onClick={() => handleUpdateAllocation(r._id, 'cancelled', 'arrival')} style={{ color: '#991B1B' }}>
+                            Decline
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               );
             })}
           </div>
         )}
       </div>
+
+      {viewingIdReq && (
+        <IdProofViewerModal
+          requestId={viewingIdReq._id}
+          guestName={viewingIdReq.guestName}
+          idType={viewingIdReq.idProof?.idType}
+          token={token}
+          onClose={() => setViewingIdReq(null)}
+        />
+      )}
     </div>
   );
 };
