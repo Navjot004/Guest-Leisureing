@@ -204,7 +204,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   const step1Complete = Boolean(
     guestName.trim() &&
       guestEmail.trim() &&
-      guestPhone.trim() &&
+      /^\d{10}$/.test(guestPhone) &&
+      (idType !== 'Aadhaar Card' || !idNumber || /^\d{12}$/.test(idNumber)) &&
       visitDate &&
       purposeOfVisit.trim() &&
       idFile
@@ -230,6 +231,16 @@ export const HomePage: React.FC<HomePageProps> = ({
 
     if (!guestName.trim() || !guestEmail.trim()) {
       setFormError('Please enter your full name and official email address.');
+      return;
+    }
+
+    if (!/^\d{10}$/.test(guestPhone)) {
+      setFormError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    if (idType === 'Aadhaar Card' && idNumber && !/^\d{12}$/.test(idNumber)) {
+      setFormError('Aadhaar number must contain exactly 12 digits.');
       return;
     }
 
@@ -722,14 +733,18 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <div>
                           <label className="label-ui form-label-with-help">
                             <span>Mobile / WhatsApp Number *</span>
-                            <FieldHelp text="Provide an active WhatsApp-enabled mobile number (10 digits or with +91) to receive instant pass updates & driver details." />
+                            <FieldHelp text="Provide an active 10-digit WhatsApp-enabled mobile number to receive instant pass updates & driver details." />
                           </label>
                           <input
                             type="tel"
                             className="input-text"
-                            placeholder="+91 98765 43210"
+                            inputMode="numeric"
+                            pattern="[0-9]{10}"
+                            maxLength={10}
+                            title="Enter exactly 10 digits."
+                            placeholder="9876543210"
                             value={guestPhone}
-                            onChange={(e) => setGuestPhone(e.target.value)}
+                            onChange={(e) => setGuestPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
                             required
                           />
                         </div>
@@ -861,11 +876,19 @@ export const HomePage: React.FC<HomePageProps> = ({
                               <FieldHelp text="Optional: Enter the ID reference number (only last 4 digits are shown on public pass verification)." />
                             </label>
                             <input
-                              type="text"
+                              type={idType === 'Aadhaar Card' ? 'tel' : 'text'}
                               className="input-text"
-                              placeholder="e.g. XXXX-XXXX-1234 (Optional)"
+                              inputMode={idType === 'Aadhaar Card' ? 'numeric' : undefined}
+                              pattern={idType === 'Aadhaar Card' ? '[0-9]{12}' : undefined}
+                              maxLength={idType === 'Aadhaar Card' ? 12 : undefined}
+                              title={idType === 'Aadhaar Card' ? 'Enter exactly 12 digits.' : undefined}
+                              placeholder={idType === 'Aadhaar Card' ? '12-digit Aadhaar number (Optional)' : 'ID reference number (Optional)'}
                               value={idNumber}
-                              onChange={(e) => setIdNumber(e.target.value)}
+                              onChange={(e) => setIdNumber(
+                                idType === 'Aadhaar Card'
+                                  ? e.target.value.replace(/\D/g, '').slice(0, 12)
+                                  : e.target.value
+                              )}
                             />
                           </div>
 
